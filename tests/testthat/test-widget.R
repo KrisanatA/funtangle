@@ -81,3 +81,10 @@ test_that("the initial view is passed to the widget", {
   expect_equal(funtangle(toy(), view = "files")$x$options$view, "files")
   expect_error(funtangle(toy(), view = "modules"))
 })
+
+test_that("group is passed to the widget and checked", {
+  d <- funtangle_graph("shapes", path = funtangle_example())
+  expect_equal(funtangle(d)$x$options$group, "auto")
+  expect_equal(funtangle(d, group = "cluster")$x$options$group, "cluster")
+  expect_error(funtangle(d, group = "folder"))
+})

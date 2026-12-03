@@ -14,6 +14,14 @@
 #'   package that is not embedded asks the server for it; call
 #'   [funtangle_observe()] in the server function to answer those requests.
 #'
+#' Big packages open as a map: one box per file (or cluster), with the
+#' calls between two boxes merged into one arrow whose width grows with the
+#' number of calls. Helpers called from all over the package ("hubs", such
+#' as a `stop()` wrapper) and dependency boxes keep their arrows hidden until
+#' a function using them is selected, so they do not tie every box to every
+#' other. Double-click a box to open it, or a function to see its
+#' neighbourhood; Back (or Backspace) undoes either.
+#'
 #' @param x Package name(s) to embed, as a character vector, or one or more
 #'   [funtangle_graph()] (or [funtangle_files()]) results: a single one, or a
 #'   list of them. Graphs can be filtered or mutated with tidygraph first. The
@@ -21,12 +29,21 @@
 #' @param choices Extra package names to offer in the search box. In Shiny
 #'   these are fetched on demand; on a static page they are listed but cannot
 #'   be loaded, so leave this `NULL` there.
-#' @param layout Initial graph layout. `"auto"` (default) uses `"dagre"` for
-#'   packages of up to 250 functions and `"fcose"` above that. `"dagre"` is
+#' @param layout Initial graph layout. `"auto"` (default) uses the layered
+#'   `"dagre"` for packages shown function by function (up to 250 of them)
+#'   and for neighbourhoods, and `"fcose"` for maps of groups and bigger
+#'   graphs. `"dagre"` is
 #'   layered (callers to the left of callees), `"fcose"` and `"cose"` are
 #'   force directed (`"fcose"` is much faster), and there are also
 #'   `"breadthfirst"`, `"concentric"` and `"grid"`. It can be changed in the
 #'   widget.
+#' @param group How to group functions into boxes, which open with a
+#'   double-click. `"file"` makes one box per source file; `"cluster"` one
+#'   per community of functions that call one another (found with the Louvain
+#'   method), which also works for installed packages that have no files;
+#'   `"none"` shows every function. `"auto"` (default) shows every function
+#'   in packages of up to 80 functions and groups bigger ones by file (by
+#'   cluster when there are no source files). It can be changed in the widget.
 #' @param show_deps Draw the grey dependency boxes initially.
 #' @param scroll_zoom Zoom the graph with the plain mouse wheel. Off by default
 #'   so that scrolling a document moves past the widget; zoom with Ctrl/Cmd +
@@ -59,6 +76,7 @@
 funtangle <- function(x,
                       choices = NULL,
                       layout = c("auto", "dagre", "fcose", "cose", "breadthfirst", "concentric", "grid"),
+                      group = c("auto", "file", "cluster", "none"),
                       show_deps = TRUE,
                       scroll_zoom = FALSE,
                       colour_by = c("type", "complexity", "tests", "unused", "coverage"),
@@ -69,6 +87,7 @@ funtangle <- function(x,
                       height = "650px",
                       elementId = NULL) {
   layout <- match.arg(layout)
+  group <- match.arg(group)
   colour_by <- match.arg(colour_by)
   view <- match.arg(view)
   data <- lapply(as_graph_list(x, ...), graph_to_widget)
@@ -81,6 +100,7 @@ funtangle <- function(x,
     selected = if (length(embedded)) embedded[[1]] else NULL,
     options = list(
       layout = layout,
+      group = group,
       show_deps = isTRUE(show_deps),
       scroll_zoom = isTRUE(scroll_zoom),
       colour_by = colour_by,

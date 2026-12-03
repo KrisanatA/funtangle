@@ -58,8 +58,8 @@ Things to try:
 * **Switch to `parallel`** and look at the grey boxes. `parallel` reaches into
   `tools`, `compiler`, and optional backends such as `snow` and `Rmpi`. Click a
   grey box to see which functions are used and by whom.
-* **Change the layout** or untick *Dependencies* and see how the picture
-  changes.
+* **Change the layout**, or untick *Dependencies* in the *View* menu, and
+  see how the picture changes.
 * **Switch *View* to *files*.** Each R script becomes one box, and the calls
   between scripts become lines, thicker the more call sites there are. Click a
   file to see its functions and which files it calls into.
@@ -87,6 +87,67 @@ How to read the boxes:
 | double border | recursive: the function calls itself |
 | grey, inside a grey box | a function from a dependency |
 | taller box | more lines of code |
+| amber glow | a helper hub (see below) |
+
+## Big packages
+
+Drawn function by function, a package of a few hundred functions is a
+hairball. Most of the tangle comes from three things, and funtangle deals with
+each of them:
+
+* **Many boxes.** Packages of more than 80 functions open as a *map*: one box
+  per source file, or, for installed packages, which have no files, one box
+  per *cluster* of functions that call one another. Clusters are found with
+  the Louvain method, which groups functions so that most calls stay inside
+  a group. All calls from one box to another are merged into a single arrow,
+  thicker the more calls it stands for.
+* **Helpers called from everywhere.** A `stop()` wrapper or an argument
+  checker can have dozens of callers. These *hubs* get an amber glow, and
+  their incoming arrows are drawn only when you select one of their callers,
+  or the hub itself. The panel lists them.
+* **Dependencies.** Each dependency is one grey box, lined up in a band
+  beside the graph. Its arrows, too, are drawn only for the selection.
+
+`utils` has 535 functions. Here it is as a map of clusters:
+
+::: wide
+```{r big-demo}
+funtangle(funtangle_graph("utils", include_code = FALSE), height = "760px")
+```
+:::
+
+To dig in:
+
+* **Double-click a box** to open it into its functions, drawn inside it.
+  The rest of the map stays where it was, and double-clicking the open box
+  closes it again. Click a box once to see what it holds and which boxes it
+  calls into or is called from.
+* **Type a name in *Find function* and press Enter.** The box holding the
+  function opens and the function is selected. Boxes that hold a match light
+  up as you type. Links in the details panel open boxes the same way.
+* **Double-click a function** for its neighbourhood. Use − and + in the
+  orange chip to see fewer or more steps; the walk stops at hubs, or two
+  steps from anything that calls `stop()` would be the whole package.
+* **Back** (or Backspace) undoes the last open, close or neighbourhood.
+* **Group** in the toolbar switches between files, clusters and every
+  function (`none`). The *View* menu opens or closes all boxes and can show
+  every hub and dependency arrow at once.
+
+Colours work on the map too: with *Colour by* set, a closed box's fill is
+split by the share of its functions in each colour.
+
+### How much it helps
+
+The numbers below are for ggdist 3.3.3 (434 functions, 23 dependencies)
+drawn in a 1,000 × 750 pixel graph area. Crossings count pairs of arrows that
+cross each other.
+
+| Drawing | Boxes | Arrows drawn | Crossings | Crossings per arrow | Overlapping boxes |
+|---|--:|--:|--:|--:|--:|
+| Every function and every dependency function | 595 | 1,230 | 29,906 | 24.3 | 1,469 |
+| Every function, hubs and dependencies quiet | 457 | 490 | 1,633 | 3.3 | 26 |
+| Map by file (the default) | 78 | 87 | 134 | 1.5 | 0 |
+| Map by cluster | 48 | 43 | 45 | 1.0 | 0 |
 
 ## A guided tour
 
@@ -245,11 +306,16 @@ funtangle(c("dplyr", "tidyr", "purrr"))
 
 Useful arguments:
 
+* `group`: how to group functions into boxes: `"file"`, `"cluster"` or
+  `"none"`. The default `"auto"` groups packages of more than 80 functions
+  by file, or by cluster when there are no source files (see
+  [Big packages](#big-packages)).
 * `layout`: the starting layout. The default `"auto"` uses a layered
-  `"dagre"` layout, with callers to the left of what they call, for packages
-  of up to 250 functions. Above that it uses `"fcose"`, a force-directed
-  layout that stays fast on big graphs. The widget's *Layout* menu changes it
-  at any time.
+  `"dagre"` layout, with callers to the left of what they call, when every
+  function is shown and for neighbourhoods. Maps of boxes and graphs of more
+  than 250 functions use `"fcose"`, a force-directed layout that is fast and
+  gives fewer crossings there. The widget's *Layout* menu changes it at any
+  time.
 * `show_deps = FALSE`: start without the grey dependency boxes.
 * `colour_by`: start coloured by `"complexity"`, `"tests"`, `"unused"` or
   `"coverage"` instead of by type.
@@ -632,9 +698,25 @@ the edges between each pair of files.
 alongside for the *files* view. In the browser,
 [Cytoscape.js](https://js.cytoscape.org) draws the graph. Each dependency
 becomes a *compound node*, a grey box whose children are the functions used
-from it, so the layout keeps them grouped. The layouts come from the
-`cytoscape-dagre` and `cytoscape-fcose` extensions. All of the JavaScript is
-bundled with the package, so pages work offline.
+from it, so the layout keeps them grouped. An open file or cluster is a
+compound node in the same way. The layouts come from the `cytoscape-dagre`
+and `cytoscape-fcose` extensions. All of the JavaScript is bundled with the
+package, so pages work offline.
+
+A few things keep the drawing readable and stable:
+
+* In packages of more than 60 functions, the hubs are the functions with
+  the most callers: at least 8, and more than 97% of the package's functions
+  have. Arrows into them are left out of the layout. In fcose they are kept as weak springs, so a function that only
+  calls helpers still sits near them.
+* fcose starts from random positions. The widget seeds its random numbers,
+  so a page shows the same picture every time it loads. For graphs of up to
+  150 boxes it tries eight starts (three up to 400) and keeps the one with the
+  fewest crossing arrows. Afterwards, boxes that still overlap are pushed
+  apart.
+* Opening or closing a box lays the graph out again starting from the old
+  positions, then animates every box from where it was. A box's functions
+  grow out of it, and dagre keeps the direction it chose first.
 
 In Shiny, the round trip for a package the page doesn't have yet goes like
 this:
@@ -664,8 +746,9 @@ Static analysis sees what is written, not what happens when code runs:
   on both paths.
 * *Tested* only means the tests refer to a function (or reach it through
   calls). Pass covr results for coverage of what actually ran.
-* Very large packages (thousands of functions) take a few seconds to lay out.
-  Use *Find function* and double-click to work one neighbourhood at a time.
+* Opening all the boxes of a very large package (thousands of functions)
+  takes a few seconds to lay out. Open the boxes you need, or use *Find
+  function* and double-click to work one neighbourhood at a time.
 
 ## Options
 

@@ -58,29 +58,57 @@ In the widget:
   and also takes specs such as `r-lib/cli`, `glue@1.6.0` or `bioc::Biobase`.
 * **Click** a function: highlights what it calls (orange) and what calls it
   (purple), and opens its details in the side panel.
+* **Big packages open as a map**: one box per source file (or per cluster
+  of functions that call one another, for installed packages), with the
+  calls between two boxes merged into one arrow. **Double-click a box** to
+  open it into its functions. Helpers called from everywhere ("hubs", with
+  an amber glow) and dependency boxes draw their arrows only for the
+  selected function, so they don't tie everything together.
 * **Double-click** a function: show only its neighbourhood (two steps either
-  way). This is the way to read big packages. Press Esc or the orange chip to
-  go back.
-* **Find function**: highlight matches; press Enter to jump to one.
+  way; − and + in the orange chip change that). Press Esc or ✕ to go back.
+* **Back** (or Backspace) undoes the last open, close or neighbourhood.
+* **Find function**: highlight matches (and the boxes holding them); press
+  Enter to open the right box and jump to the function.
 * **Zoom** with the buttons in the graph's corner, Ctrl/⌘ + scroll, or a
   pinch; plain scrolling moves the page. Graphs too big to read whole open
   zoomed in on their busiest function; ⤢ fits everything. Pass
   `scroll_zoom = TRUE` to zoom with the plain wheel (as `funtangle_app()` does).
-* **Layout**: `auto` uses a layered `dagre` layout up to 250 functions and
-  the fast force-directed `fcose` above that.
+* **Group**: by file, by cluster, or none (every function). `auto` groups
+  packages of more than 80 functions.
+* **Layout**: `auto` uses a layered `dagre` layout when every function is
+  shown and for neighbourhoods, and the force-directed `fcose` for maps and
+  graphs above 250 functions.
 * **Colour**: colour functions by type (default), cyclomatic complexity,
   tests, unused, or coverage (when you pass covr results). The legend under
   the graph explains the colours.
-* **View**: *functions*, or *files*: one box per R script, with lines between
-  scripts as thick as the number of call sites. Click a file for its
-  functions and the files it calls into and is called from.
-* **Dependencies** / **Hide unconnected**: toggle the grey dependency boxes
-  and functions with no calls.
+* **View: functions / files**: *files* shows one box per R script, with
+  lines between scripts as thick as the number of call sites. Click a file
+  for its functions and the files it calls into and is called from.
+* **View** menu: toggle the grey dependency boxes, functions with no calls,
+  and all hub and dependency arrows at once; open or close every box.
 
 Node styles: filled blue = exported, white = internal, thick border = generic,
 dashed border = method, cut corners = S4, barrel = R6 method, double border =
 recursive, dotted teal arrow = dispatch from a generic to a method. Box height
 grows with lines of code.
+
+## Big packages
+
+A package with a few hundred functions opens as a map of its source files.
+Here is ggdist (434 functions) with `util.R` selected: the files that call
+into it are highlighted, and the panel lists them by number of calls. The
+dependencies sit in a band on the right.
+
+![ggdist drawn as a map of 55 source files. util.R is selected and the
+files calling into it are highlighted. Dependencies are grey boxes in a
+column on the right](man/figures/ggdist-map.png)
+
+| ggdist 3.3.3, drawn as | Boxes | Arrows | Crossing arrows |
+|---|--:|--:|--:|
+| every function and dependency function | 595 | 1,230 | 29,906 |
+| every function, hub and dependency arrows quiet | 457 | 490 | 1,633 |
+| map of files (default) | 78 | 87 | 134 |
+| map of clusters | 48 | 43 | 45 |
 
 ## Try it on the example package
 

@@ -8,6 +8,7 @@ funtangle(
   x,
   choices = NULL,
   layout = c("auto", "dagre", "fcose", "cose", "breadthfirst", "concentric", "grid"),
+  group = c("auto", "file", "cluster", "none"),
   show_deps = TRUE,
   scroll_zoom = FALSE,
   colour_by = c("type", "complexity", "tests", "unused", "coverage"),
@@ -29,12 +30,22 @@ first is shown when the widget loads.}
 these are fetched on demand; on a static page they are listed but cannot
 be loaded, so leave this \code{NULL} there.}
 
-\item{layout}{Initial graph layout. \code{"auto"} (default) uses \code{"dagre"} for
-packages of up to 250 functions and \code{"fcose"} above that. \code{"dagre"} is
+\item{layout}{Initial graph layout. \code{"auto"} (default) uses the layered
+\code{"dagre"} for packages shown function by function (up to 250 of them)
+and for neighbourhoods, and \code{"fcose"} for maps of groups and bigger
+graphs. \code{"dagre"} is
 layered (callers to the left of callees), \code{"fcose"} and \code{"cose"} are
 force directed (\code{"fcose"} is much faster), and there are also
 \code{"breadthfirst"}, \code{"concentric"} and \code{"grid"}. It can be changed in the
 widget.}
+
+\item{group}{How to group functions into boxes, which open with a
+double-click. \code{"file"} makes one box per source file; \code{"cluster"} one
+per community of functions that call one another (found with the Louvain
+method), which also works for installed packages that have no files;
+\code{"none"} shows every function. \code{"auto"} (default) shows every function
+in packages of up to 80 functions and groups bigger ones by file (by
+cluster when there are no source files). It can be changed in the widget.}
 
 \item{show_deps}{Draw the grey dependency boxes initially.}
 
@@ -81,6 +92,14 @@ between them.
 package that is not embedded asks the server for it; call
 \code{\link[=funtangle_observe]{funtangle_observe()}} in the server function to answer those requests.
 }
+
+Big packages open as a map: one box per file (or cluster), with the
+calls between two boxes merged into one arrow whose width grows with the
+number of calls. Helpers called from all over the package ("hubs", such
+as a \code{stop()} wrapper) and dependency boxes keep their arrows hidden until
+a function using them is selected, so they do not tie every box to every
+other. Double-click a box to open it, or a function to see its
+neighbourhood; Back (or Backspace) undoes either.
 }
 \examples{
 \dontrun{
