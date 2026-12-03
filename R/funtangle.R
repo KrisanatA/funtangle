@@ -15,8 +15,9 @@
 #'   [funtangle_observe()] in the server function to answer those requests.
 #'
 #' @param x Package name(s) to embed, as a character vector, or one or more
-#'   [funtangle_data()] results (a single one, or a list of them). The first
-#'   is shown when the widget loads.
+#'   [funtangle_graph()] (or [funtangle_files()]) results: a single one, or a
+#'   list of them. Graphs can be filtered or mutated with tidygraph first. The
+#'   first is shown when the widget loads.
 #' @param choices Extra package names to offer in the search box. In Shiny
 #'   these are fetched on demand; on a static page they are listed but cannot
 #'   be loaded, so leave this `NULL` there.
@@ -34,10 +35,10 @@
 #' @param colour_by How to colour functions initially: by `"type"` (exported
 #'   or internal; the default), cyclomatic `"complexity"`, `"tests"` (whether
 #'   the tests use them), `"unused"`, or `"coverage"` (needs `coverage` passed
-#'   to [funtangle_data()]). It can be changed in the widget.
+#'   to [funtangle_graph()]). It can be changed in the widget.
 #' @param focus Name of a function of the first package to select when the
 #'   widget loads, opening its details.
-#' @param ... Passed to [funtangle_data()] when `x` holds package names, e.g.
+#' @param ... Passed to [funtangle_graph()] when `x` holds package names, e.g.
 #'   `include_base = TRUE` or `source = "cran"`.
 #' @param width,height Widget size; any CSS unit.
 #' @param elementId Optional element id.
@@ -50,7 +51,7 @@
 #' funtangle(c("glue", "tools"), layout = "cose")
 #' }
 #' # the example package, coloured by complexity, opened on one function
-#' shapes <- funtangle_data("shapes", path = funtangle_example())
+#' shapes <- funtangle_graph("shapes", path = funtangle_example())
 #' funtangle(shapes, colour_by = "complexity", focus = "classify")
 funtangle <- function(x,
                       choices = NULL,
@@ -65,12 +66,12 @@ funtangle <- function(x,
                       elementId = NULL) {
   layout <- match.arg(layout)
   colour_by <- match.arg(colour_by)
-  data <- as_data_list(x, ...)
+  data <- lapply(as_graph_list(x, ...), graph_to_widget)
   embedded <- vapply(data, function(d) d$package$name, "")
   names(data) <- embedded
 
   widget_x <- list(
-    packages = lapply(data, unclass),
+    packages = data,
     choices = sort(unique(c(embedded, choices %||% character()))),
     selected = if (length(embedded)) embedded[[1]] else NULL,
     options = list(
@@ -100,20 +101,21 @@ funtangle <- function(x,
   )
 }
 
-as_data_list <- function(x, ...) {
+as_graph_list <- function(x, ...) {
   if (missing(x) || is.null(x)) {
     return(list())
   }
-  if (inherits(x, "funtangle_data")) {
+  if (is.character(x)) {
+    return(lapply(unique(x), funtangle_graph, ...))
+  }
+  if (inherits(x, "funtangle_graph")) {
     return(list(x))
   }
-  if (is.character(x)) {
-    return(lapply(unique(x), funtangle_data, ...))
-  }
-  if (is.list(x) && all(vapply(x, inherits, NA, "funtangle_data"))) {
+  if (is.list(x) && !inherits(x, "igraph") && length(x) &&
+    all(vapply(x, inherits, NA, "funtangle_graph"))) {
     return(unname(x))
   }
-  stop("`x` must be package names or funtangle_data() results.", call. = FALSE)
+  stop("`x` must be package names or funtangle_graph() results.", call. = FALSE)
 }
 
 #' Shiny bindings for funtangle
@@ -159,8 +161,8 @@ renderFuntangle <- function(expr, env = parent.frame(), quoted = FALSE) {
 #' @param session The Shiny session.
 #' @param proxy A `funtangle_proxy` object.
 #' @param x A package name or spec (such as `"r-lib/cli"` or `"glue@1.6.0"`;
-#'   see [funtangle_data()]), or a [funtangle_data()] result.
-#' @param ... Passed to [funtangle_data()].
+#'   see [funtangle_graph()]), or a [funtangle_graph()] result.
+#' @param ... Passed to [funtangle_graph()].
 #' @return `funtangle_proxy()` returns a proxy object; `funtangle_update()`
 #'   returns the proxy invisibly; `funtangle_observe()` returns the observer.
 #' @export
@@ -185,20 +187,20 @@ funtangle_update <- function(proxy, x, ...) {
   stopifnot(inherits(proxy, "funtangle_proxy"))
   # `request` is what was asked for (maybe a spec such as "r-lib/cli" or
   # "glue@1.6.0"); the widget files the result under that name
-  request <- if (inherits(x, "funtangle_data")) x$package$name else x
+  request <- if (inherits(x, "funtangle_graph")) igraph::graph_attr(x, "funtangle_package")$name else x
   send <- function(type, ...) {
     proxy$session$sendCustomMessage("funtangle-message", list(
       id = proxy$id, type = type, package = request, request = request, ...
     ))
   }
   data <- tryCatch(
-    if (inherits(x, "funtangle_data")) x else funtangle_data(x, ...),
+    graph_to_widget(if (inherits(x, "funtangle_graph")) x else funtangle_graph(x, ...)),
     error = function(e) e
   )
   if (inherits(data, "error")) {
     send("error", message = conditionMessage(data))
   } else {
-    send("data", data = unclass(data))
+    send("data", data = data)
   }
   invisible(proxy)
 }
@@ -222,7 +224,7 @@ funtangle_observe <- function(outputId, ..., session = shiny::getDefaultReactive
 #'
 #' @param package Package to show first.
 #' @param choices Package names to search; defaults to all of CRAN.
-#' @param ... Passed to [funtangle_data()].
+#' @param ... Passed to [funtangle_graph()].
 #' @return A Shiny app object; printing it runs the app.
 #' @export
 #' @examples

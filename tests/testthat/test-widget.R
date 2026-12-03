@@ -1,5 +1,5 @@
 toy <- function() {
-  funtangle_data("toypkg", path = test_path("fixtures", "toypkg"))
+  funtangle_graph("toypkg", path = test_path("fixtures", "toypkg"))
 }
 
 test_that("funtangle() embeds packages and choices", {
@@ -13,9 +13,9 @@ test_that("funtangle() embeds packages and choices", {
 })
 
 test_that("funtangle() accepts a list of data and package names", {
-  w <- funtangle(list(toy(), funtangle_data("tools", include_code = FALSE)))
+  w <- funtangle(list(toy(), funtangle_graph("tools", include_code = FALSE)))
   expect_equal(names(w$x$packages), c("toypkg", "tools"))
-  expect_error(funtangle(42), "package names or funtangle_data")
+  expect_error(funtangle(42), "package names or funtangle_graph")
 })
 
 test_that("an empty widget can be created for Shiny", {
@@ -39,10 +39,39 @@ test_that("Shiny bindings exist", {
 })
 
 test_that("colour_by and focus are passed to the widget", {
-  w <- funtangle(funtangle_data("shapes", path = funtangle_example()),
+  w <- funtangle(funtangle_graph("shapes", path = funtangle_example()),
     colour_by = "complexity", focus = "classify"
   )
   expect_equal(w$x$options$colour_by, "complexity")
   expect_equal(w$x$options$focus, "classify")
   expect_error(funtangle("shapes", colour_by = "rainbow"))
+})
+
+test_that("the widget gets function records rebuilt from the graph", {
+  w <- funtangle(toy())
+  f <- w$x$packages$toypkg$functions
+  expect_setequal(f$top$calls, c("helper", "passed"))
+  expect_true("top" %in% f$helper$callers)
+  expect_equal(f$top$fan_out, length(f$top$calls) + length(f$top$external))
+  expect_true("stats::median" %in% f$top$external)
+  deps <- vapply(w$x$packages$toypkg$deps, `[[`, "", "package")
+  expect_true(all(c("stats", "tools") %in% deps))
+  files <- w$x$packages$toypkg$files
+  expect_setequal(vapply(files$nodes, `[[`, "", "name")[vapply(files$nodes, `[[`, NA, "internal")],
+    c("code.R", "oop.R"))
+})
+
+test_that("a filtered graph is drawn as it is", {
+  g <- toy() |> tidygraph::activate("nodes") |> dplyr::filter(name != "helper")
+  p <- funtangle(g)$x$packages$toypkg
+  expect_false("helper" %in% names(p$functions))
+  expect_false("helper" %in% p$functions$top$calls)
+  expect_equal(p$package$n_functions, length(p$functions))
+})
+
+test_that("a file graph can be embedded on its own", {
+  g <- funtangle_files(funtangle_graph("shapes", path = funtangle_example()))
+  p <- funtangle(g)$x$packages$shapes
+  expect_length(p$functions, 0)
+  expect_length(p$files$nodes, 4)
 })

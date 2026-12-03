@@ -20,8 +20,9 @@ funtangle(
 }
 \arguments{
 \item{x}{Package name(s) to embed, as a character vector, or one or more
-\code{\link[=funtangle_data]{funtangle_data()}} results (a single one, or a list of them). The first
-is shown when the widget loads.}
+\code{\link[=funtangle_graph]{funtangle_graph()}} (or \code{\link[=funtangle_files]{funtangle_files()}}) results: a single one, or a
+list of them. Graphs can be filtered or mutated with tidygraph first. The
+first is shown when the widget loads.}
 
 \item{choices}{Extra package names to offer in the search box. In Shiny
 these are fetched on demand; on a static page they are listed but cannot
@@ -44,12 +45,12 @@ widget fills the whole page, as in \code{\link[=funtangle_app]{funtangle_app()}}
 \item{colour_by}{How to colour functions initially: by \code{"type"} (exported
 or internal; the default), cyclomatic \code{"complexity"}, \code{"tests"} (whether
 the tests use them), \code{"unused"}, or \code{"coverage"} (needs \code{coverage} passed
-to \code{\link[=funtangle_data]{funtangle_data()}}). It can be changed in the widget.}
+to \code{\link[=funtangle_graph]{funtangle_graph()}}). It can be changed in the widget.}
 
 \item{focus}{Name of a function of the first package to select when the
 widget loads, opening its details.}
 
-\item{...}{Passed to \code{\link[=funtangle_data]{funtangle_data()}} when \code{x} holds package names, e.g.
+\item{...}{Passed to \code{\link[=funtangle_graph]{funtangle_graph()}} when \code{x} holds package names, e.g.
 \code{include_base = TRUE} or \code{source = "cran"}.}
 
 \item{width, height}{Widget size; any CSS unit.}
@@ -82,6 +83,6 @@ funtangle("tools")
 funtangle(c("glue", "tools"), layout = "cose")
 }
 # the example package, coloured by complexity, opened on one function
-shapes <- funtangle_data("shapes", path = funtangle_example())
+shapes <- funtangle_graph("shapes", path = funtangle_example())
 funtangle(shapes, colour_by = "complexity", focus = "classify")
 }

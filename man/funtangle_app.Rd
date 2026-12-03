@@ -11,7 +11,7 @@ funtangle_app(package = "funtangle", choices = cran_packages(), ...)
 
 \item{choices}{Package names to search; defaults to all of CRAN.}
 
-\item{...}{Passed to \code{\link[=funtangle_data]{funtangle_data()}}.}
+\item{...}{Passed to \code{\link[=funtangle_graph]{funtangle_graph()}}.}
 }
 \value{
 A Shiny app object; printing it runs the app.
