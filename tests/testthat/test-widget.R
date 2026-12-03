@@ -75,3 +75,9 @@ test_that("a file graph can be embedded on its own", {
   expect_length(p$functions, 0)
   expect_length(p$files$nodes, 4)
 })
+
+test_that("the initial view is passed to the widget", {
+  expect_equal(funtangle(toy())$x$options$view, "functions")
+  expect_equal(funtangle(toy(), view = "files")$x$options$view, "files")
+  expect_error(funtangle(toy(), view = "modules"))
+})

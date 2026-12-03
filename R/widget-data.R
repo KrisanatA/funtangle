@@ -20,6 +20,16 @@ graph_to_widget <- function(graph) {
   edges$to <- nodes$name[edges$to]
 
   if (level == "file") {
+    own <- nodes[nodes$internal, ]
+    info <- info[setdiff(names(info), c(
+      "kinds", "n_unused", "n_tested", "n_dispatch", "mean_complexity", "n_test_files", "coverage", "deps"
+    ))]
+    info$n_functions <- sum(own$n_functions)
+    info$n_exported <- sum(own$n_exported)
+    info$total_loc <- sum(own$loc)
+    info$n_edges <- sum(edges$weight[edges$type == "call"])
+    info$mean_complexity <- NA_real_
+    info$coverage <- NA_real_
     return(list(
       package = info, functions = structure(list(), names = character()), deps = list(),
       docs = igraph::graph_attr(graph, "funtangle_docs") %||% list(),

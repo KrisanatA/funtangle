@@ -36,6 +36,7 @@
   const fnId = (name) => "f:" + name;
   const extId = (pkg, name) => "x:" + pkg + "::" + name;
   const depId = (pkg) => "p:" + pkg;
+  const fileId = (name) => "file:" + name;
 
   const shiny = () => window.HTMLWidgets && HTMLWidgets.shinyMode && window.Shiny;
 
@@ -71,7 +72,7 @@
       "font-size": 12, "text-valign": "center", "text-halign": "center",
       "shape": "round-rectangle", "border-width": 1.5, "transition-property": "opacity", "transition-duration": "120ms"
     } },
-    { selector: "node.fn, node.ext", style: { "width": "data(w)", "height": "data(h)" } },
+    { selector: "node.fn, node.ext, node.file, node.pkg", style: { "width": "data(w)", "height": "data(h)" } },
     { selector: "node.proxy", style: { "width": "data(w)", "height": "data(h)", "opacity": 0 } },
     { selector: "node.fn", style: {
       "background-color": "#ffffff", "border-color": "#3b6fd4", "color": "#1d3b78"
@@ -101,6 +102,13 @@
       "text-margin-y": 17, "color": "#8a8a8a", "font-size": 11, "font-weight": "bold",
       "padding": 18, "min-width": 60, "font-family": "system-ui, -apple-system, Segoe UI, sans-serif"
     } },
+    // file view: files as boxes, dependency packages as grey boxes
+    { selector: "node.file", style: {
+      "background-color": "#eef3fc", "border-color": "#3b6fd4", "color": "#1d3b78", "border-width": 2
+    } },
+    { selector: "node.pkg", style: {
+      "background-color": "#dcdcdc", "border-color": "#c2c2c2", "color": "#555555", "font-size": 11
+    } },
     { selector: "edge", style: {
       "curve-style": "bezier", "width": 1.2, "line-color": "#a3b3d3",
       "target-arrow-shape": "triangle", "target-arrow-color": "#a3b3d3", "arrow-scale": 0.8,
@@ -113,6 +121,7 @@
       "line-style": "dotted", "width": 1.8, "line-color": "#1f9e89", "target-arrow-color": "#1f9e89",
       "target-arrow-shape": "triangle-tee"
     } },
+    { selector: "edge.fw", style: { "width": "data(width)" } },
     { selector: ".faded", style: { "opacity": 0.12 } },
     { selector: "node.dep.faded", style: { "opacity": 0.35 } },
     { selector: "edge.out", style: {
@@ -180,7 +189,7 @@
       const state = {
         cache: {}, choices: [], embedded: new Set(), current: null, cy: null,
         layout: "auto", scrollZoom: false, showDeps: true, hideIsolated: false, focus: null,
-        scope: null, loading: null, colourBy: "type"
+        scope: null, loading: null, colourBy: "type", view: "functions"
       };
 
       // ---- DOM ---------------------------------------------------------------
@@ -211,6 +220,11 @@
       colourSel.title = "Colour functions by";
       Object.keys(COLOUR_BY).forEach((k) => colourSel.append(new Option("Colour: " + COLOUR_BY[k].label, k)));
 
+      const viewSel = h("select", "ft-view");
+      viewSel.setAttribute("aria-label", "View");
+      viewSel.title = "Show functions, or the files they live in";
+      viewSel.append(new Option("View: functions", "functions"), new Option("View: files", "files"));
+
       const depsLbl = h("label", "ft-toggle", '<input type="checkbox" checked> Dependencies');
       const depsBox = depsLbl.querySelector("input");
       const isoLbl = h("label", "ft-toggle", '<input type="checkbox"> Hide unconnected');
@@ -224,7 +238,7 @@
       scopeChip.title = "Show the whole package again";
       scopeChip.addEventListener("click", () => setScope(null));
 
-      bar.append(combo, filter, layoutSel, colourSel, depsLbl, isoLbl, scopeChip, h("span", "ft-spacer"), panelBtn);
+      bar.append(combo, viewSel, filter, layoutSel, colourSel, depsLbl, isoLbl, scopeChip, h("span", "ft-spacer"), panelBtn);
 
       const body = h("div", "ft-body");
       const graph = h("div", "ft-graph");
@@ -381,7 +395,49 @@
         return { w, h: hgt };
       }
 
+      // which views this package's data supports
+      const hasFunctions = (data) => vals(data.functions).length > 0;
+      const hasFiles = (data) => !!(data.files && arr(data.files.nodes).length);
+      function currentView(data) {
+        if (state.view === "files" && hasFiles(data)) return "files";
+        return hasFunctions(data) || !hasFiles(data) ? "functions" : "files";
+      }
+
+      function fileSize(label, loc, pkg) {
+        const w = Math.max(40, label.length * 7.6 + 24);
+        const hgt = pkg ? 24 : 30 + Math.min(40, Math.sqrt(Math.max(0, loc || 0)) * 1.4);
+        return { w, h: hgt };
+      }
+
+      function buildFileElements(data) {
+        const nodes = [], edges = [];
+        const have = new Set();
+        arr(data.files.nodes).forEach((n) => {
+          if (!n.internal && !state.showDeps) return;
+          const id = n.internal ? fileId(n.name) : depId(n.name);
+          have.add(id);
+          nodes.push({ group: "nodes", classes: n.internal ? "file" : "pkg",
+                       data: Object.assign({ id, label: n.name, kind: n.internal ? "file" : "pkg",
+                                             name: n.name, pkg: n.name },
+                                           fileSize(n.name, n.loc, !n.internal)) });
+        });
+        const byId = {};
+        arr(data.files.nodes).forEach((n) => { byId[n.name] = n; });
+        arr(data.files.edges).forEach((e) => {
+          const src = fileId(e.from);
+          const tgt = (byId[e.to] && byId[e.to].internal) ? fileId(e.to) : depId(e.to);
+          if (!have.has(src) || !have.has(tgt)) return;
+          const cls = e.type === "dispatch" ? "dispatch" : e.type === "external" ? "ext" : "int";
+          edges.push({ group: "edges", classes: cls + " fw",
+                       data: { id: "fe:" + e.from + "->" + e.to + ":" + e.type, source: src, target: tgt,
+                               type: e.type, weight: e.weight, pairs: e.n_pairs,
+                               width: Math.min(8, 1.2 + Math.log2(Math.max(1, e.weight || 1)) * 1.3) } });
+        });
+        return nodes.concat(edges);
+      }
+
       function buildElements(data) {
+        if (currentView(data) === "files") return finishElements(buildFileElements(data));
         const fns = vals(data.functions);
         const nodes = [], edges = [];
         const have = new Set(fns.map((f) => f.name));
@@ -422,7 +478,12 @@
             });
           });
         }
-        let all = nodes.concat(edges);
+        return finishElements(nodes.concat(edges));
+      }
+
+      // neighbourhood scope and "hide unconnected", for either view
+      function finishElements(all) {
+        const nodes = [], edges = [];
         if (state.scope) all = neighbourhood(all, state.scope, 2);
         if (state.hideIsolated) {
           const deg = {};
@@ -473,6 +534,14 @@
           o.title = o.disabled ? `No ${sch.label} data for this package` : (sch.title || "");
         });
         colourSel.value = colourScheme() ? state.colourBy : "type";
+        const data = state.cache[state.current] || {};
+        const files = currentView(data) === "files";
+        colourSel.disabled = files;
+        viewSel.value = currentView(data);
+        viewSel.options[0].disabled = !hasFunctions(data);
+        viewSel.options[1].disabled = !hasFiles(data);
+        viewSel.options[1].title = hasFiles(data) ? "" : "No file names: analyse the source (prefer_source = TRUE)";
+        filter.placeholder = files ? "Find file…" : "Find function…";
       }
 
       function renderLegend() {
@@ -483,6 +552,15 @@
         const sw = (style, label, cls) =>
           `<span><i class="ft-sw ${cls || ""}" style="${style}"></i>${esc(label)}</span>`;
         let html = "";
+        if (currentView(data) === "files") {
+          const types = new Set(arr(data.files.edges).map((e) => e.type));
+          html += sw("background:#eef3fc;border-color:#3b6fd4", "file") +
+                  (state.showDeps && arr(data.files.nodes).some((n) => !n.internal) ? sw("", "dependency", "ft-sw-ext") : "") +
+                  (types.has("dispatch") ? `<span><i class="ft-ln-disp"></i>dispatch</span>` : "") +
+                  `<span class="ft-legend-note">box height ∝ lines of code · line width ∝ call sites</span>`;
+          legend.innerHTML = html;
+          return;
+        }
         if (s) {
           html += `<span class="ft-legend-title" title="${esc(s.title)}">${esc(s.label)}:</span>`;
           html += s.bins.map(([l, bg]) => sw(`background:${bg};border-color:#8c96ad`, l)).join("");
@@ -708,9 +786,11 @@
         const cy = state.cy;
         cy.on("tap", "node", (e) => select(e.target.id()));
         cy.on("tap", (e) => { if (e.target === cy) select(null); });
-        cy.on("dbltap", "node.fn", (e) => setScope(e.target.id()));
+        cy.on("dbltap", "node.fn, node.file", (e) => setScope(e.target.id()));
         cy.on("mouseover", "node", (e) => showTip(e.target));
         cy.on("mouseout", "node", () => { tip.style.display = "none"; });
+        cy.on("mouseover", "edge.fw", (e) => showEdgeTip(e.target, e.renderedPosition));
+        cy.on("mouseout", "edge.fw", () => { tip.style.display = "none"; });
         cy.on("pan zoom", () => { tip.style.display = "none"; });
       }
 
@@ -730,6 +810,10 @@
             (f.unused === true ? `<div class="ft-warn-text">unused: nothing reaches it</div>` : "");
         } else if (d.kind === "ext") {
           html = `<b>${esc(d.pkg)}::${esc(d.name)}</b>`;
+        } else if (d.kind === "file") {
+          const n = fileNode(d.name) || {};
+          html = `<b>R/${esc(d.name)}</b><div class="ft-muted">${plural(n.n_functions || 0, "function")} · ` +
+            `${plural(n.loc || 0, "line")}` + (isNA(n.mean_complexity) ? "" : ` · mean complexity ${n.mean_complexity}`) + `</div>`;
         } else {
           html = `<b>${esc(d.pkg)}</b><div class="ft-muted">dependency</div>`;
         }
@@ -739,6 +823,23 @@
         const gw = graph.clientWidth;
         tip.style.left = Math.min(gw - tip.offsetWidth - 8, Math.max(8, p.x + 12)) + "px";
         tip.style.top = Math.max(8, p.y - node.renderedOuterHeight() / 2 - tip.offsetHeight - 6) + "px";
+      }
+
+      function showEdgeTip(edge, pos) {
+        const d = edge.data();
+        const what = d.type === "dispatch" ? "dispatch link" : "call site";
+        tip.innerHTML = `<b>${esc(edge.source().data("label"))} → ${esc(edge.target().data("label"))}</b>` +
+          `<div class="ft-muted">${plural(d.weight || 0, what)}` +
+          (d.type === "dispatch" ? "" : ` · ${plural(d.pairs || 0, "function pair")}`) + `</div>`;
+        tip.style.display = "block";
+        const gw = graph.clientWidth;
+        tip.style.left = Math.min(gw - tip.offsetWidth - 8, Math.max(8, pos.x + 12)) + "px";
+        tip.style.top = Math.max(8, pos.y - tip.offsetHeight - 10) + "px";
+      }
+
+      function fileNode(name) {
+        const data = state.cache[state.current];
+        return data && data.files ? arr(data.files.nodes).find((n) => n.name === name) : null;
       }
 
       function clearHighlight() {
@@ -771,8 +872,9 @@
                                { duration: 250 });
         if (d.kind === "fn") renderFunction(d.name);
         else if (d.kind === "ext") renderExternal(d.pkg, d.name);
+        else if (d.kind === "file") renderFile(d.name);
         else renderDep(d.pkg);
-        if (shiny() && d.kind !== "dep") {
+        if (shiny() && (d.kind === "fn" || d.kind === "ext")) {
           Shiny.setInputValue(el.id + "_function",
             { package: d.kind === "ext" ? d.pkg : state.current, name: d.name, external: d.kind === "ext" },
             { priority: "event" });
@@ -783,6 +885,12 @@
       function goTo(id) {
         const cy = state.cy;
         if (cy && !cy.getElementById(id).empty()) return select(id, true);
+        const data = state.cache[state.current];
+        const want = id.startsWith("file:") ? "files" : id.startsWith("f:") ? "functions" : null;
+        if (data && want && currentView(data) !== want &&
+            (want === "files" ? hasFiles(data) : hasFunctions(data))) {
+          return setView(want, id);
+        }
         clearHighlight();
         state.focus = id;
         if (id.startsWith("f:")) renderFunction(id.slice(2));
@@ -790,6 +898,7 @@
           const [pkg, name] = id.slice(2).split("::");
           renderExternal(pkg, name);
         } else if (id.startsWith("p:")) renderDep(id.slice(2));
+        else if (id.startsWith("file:")) renderFile(id.slice(5));
       }
 
       function applyFilter() {
@@ -815,6 +924,12 @@
         }
       });
 
+      function setView(view, focusId) {
+        state.view = view;
+        state.scope = null;
+        draw(focusId);
+      }
+      viewSel.addEventListener("change", () => setView(viewSel.value));
       layoutSel.addEventListener("change", () => { state.layout = layoutSel.value; runLayout(); });
       colourSel.addEventListener("change", () => { state.colourBy = colourSel.value; applyColours(); });
       root.addEventListener("keydown", (e) => {
@@ -900,7 +1015,7 @@
           `<div class="ft-h3" role="heading" aria-level="3">${esc(p.name)} <span class="ft-ver">${esc(p.version || "")}</span></div>` +
           (p.title ? `<div class="ft-title">${rich(p.title)}</div>` : "") +
           `<div class="ft-stats">${stat("functions", p.n_functions)}${stat("exported", p.n_exported)}` +
-          `${stat("lines of code", p.total_loc)}${stat("internal calls", p.n_edges)}` +
+          `${stat("lines of code", p.total_loc)}${stat(fns.length ? "internal calls" : "calls between files", p.n_edges)}` +
           (isNA(p.mean_complexity) ? "" : stat("mean complexity", p.mean_complexity)) +
           (isNA(p.n_unused) ? "" : stat("unused", p.n_unused)) +
           (tested.length ? stat("tested", `${nDirect + nIndirect}/${fns.length}`) : "") +
@@ -909,24 +1024,29 @@
             (p.n_dispatch ? ` · ${plural(p.n_dispatch, "dispatch link")}` : "") + `</div>` : "") +
           (p.source === "installed" ? `<div class="ft-muted ft-small">Read from the installed copy: line counts come from deparsed code and there are no file/line numbers. Use <code>prefer_source = TRUE</code> for exact numbers.</div>` : "") +
           (p.description ? `<details class="ft-desc"><summary>Description</summary><p>${rich(p.description)}</p></details>` : "") +
-          h4("Largest functions") + fnTable(topLoc, (f) => f.loc) +
-          h4("Most called") +
-          (topCalled.length ? fnTable(topCalled, (f) => arr(f.callers).length + "×")
-            : `<div class="ft-muted">No internal calls.</div>`) +
+          (hasFiles(data) ? h4(`Files <span class="ft-muted">${arr(data.files.nodes).filter((n) => n.internal).length}</span>`) +
+            `<table class="ft-table">${arr(data.files.nodes).filter((n) => n.internal)
+              .sort((a, b) => b.loc - a.loc).slice(0, 8).map((n) =>
+              `<tr><td><a href="#" class="ft-link" data-go="${esc(fileId(n.name))}">${esc(n.name)}</a></td>` +
+              `<td class="ft-num">${plural(n.loc, "line")}</td></tr>`).join("")}</table>` : "") +
+          (fns.length ? h4("Largest functions") + fnTable(topLoc, (f) => f.loc) : "") +
+          (fns.length ? h4("Most called") +
+            (topCalled.length ? fnTable(topCalled, (f) => arr(f.callers).length + "×")
+              : `<div class="ft-muted">No internal calls.</div>`) : "") +
           (topComplex.length ? h4(`Most complex <span class="ft-muted" title="Cyclomatic complexity">cyclomatic</span>`) +
             fnTable(topComplex, (f) => f.complexity) : "") +
           (unusedFns.length ? h4(`Unused <span class="ft-muted">${unusedFns.length}</span>`) +
             `<div class="ft-muted ft-small">Not reachable from exported functions, registered methods, hooks or top-level code. Code called with <code>${esc(p.name)}:::</code> from elsewhere also shows here.</div>` +
             linkList(unusedFns, (c) => fnLink(c, "ft-link-warn"), "") : "") +
-          h4("Tests") + tests +
-          h4("Dependencies used") +
+          (fns.length ? h4("Tests") + tests : "") +
+          (!fns.length ? "" : h4("Dependencies used") +
           (deps.length ? `<table class="ft-table">${deps.map((d) =>
             `<tr><td><a href="#" class="ft-link" data-go="${esc(depId(d.package))}">${esc(d.package)}</a>` +
             `${d.field ? ` <span class="ft-muted">${esc(d.field)}</span>` : ""}</td>` +
             `<td class="ft-num">${plural(arr(d.functions).length, "fn")}</td></tr>`).join("")}</table>`
             : `<div class="ft-muted">No calls into other packages found.</div>`) +
-          (unusedDeps.length ? `<div class="ft-muted ft-small">Declared but no calls found: ${unusedDeps.map(esc).join(", ")}</div>` : "") +
-          `<div class="ft-hint">Click a function in the graph for its details.</div>`
+          (unusedDeps.length ? `<div class="ft-muted ft-small">Declared but no calls found: ${unusedDeps.map(esc).join(", ")}</div>` : "")) +
+          `<div class="ft-hint">Click a ${currentView(data) === "files" ? "file" : "function"} in the graph for its details.</div>`
         );
       }
 
@@ -1033,6 +1153,44 @@
         );
       }
 
+      function renderFile(name) {
+        const data = state.cache[state.current];
+        const n = fileNode(name);
+        if (!n) return renderOverview();
+        const es = arr(data.files.edges);
+        const out = es.filter((e) => e.from === name && e.to !== name);
+        const inn = es.filter((e) => e.to === name && e.from !== name);
+        const self = es.find((e) => e.from === name && e.to === name && e.type === "call");
+        const target = (e, key) => {
+          const other = e[key];
+          const t = fileNode(other);
+          const link = t && t.internal
+            ? `<a href="#" class="ft-link" data-go="${esc(fileId(other))}">${esc(other)}</a>`
+            : `<a href="#" class="ft-link ft-link-ext" data-go="${esc(depId(other))}">${esc(other)}</a>`;
+          const kind = e.type === "dispatch" ? " <span class=\"ft-muted\">dispatch</span>" : "";
+          return `<tr><td>${link}${kind}</td><td class="ft-num">${e.weight}×</td></tr>`;
+        };
+        const table = (rows, key, empty) => rows.length
+          ? `<table class="ft-table">${rows.sort((a, b) => b.weight - a.weight).map((e) => target(e, key)).join("")}</table>`
+          : `<div class="ft-muted">${empty}</div>`;
+        const fns = arr(n.functions);
+        const known = new Set(Object.keys(data.functions || {}));
+        setPanel(
+          `<div class="ft-crumb"><a href="#" data-overview>${esc(state.current)}</a> /</div>` +
+          `<div class="ft-kicker">File</div>` +
+          `<div class="ft-h3 ft-fn" role="heading" aria-level="3">R/${esc(name)}</div>` +
+          `<button type="button" class="ft-btn" data-scope="${esc(fileId(name))}">Focus on neighbourhood</button>` +
+          `<div class="ft-stats">${stat("functions", n.n_functions)}${stat("exported", n.n_exported)}` +
+          `${stat("lines of code", n.loc)}` +
+          (isNA(n.mean_complexity) ? "" : stat("mean complexity", n.mean_complexity)) + `</div>` +
+          (self ? `<div class="ft-small">${plural(self.weight, "call site")} between its own functions.</div>` : "") +
+          h4(`<span class="ft-dot ft-dot-out"></span>Calls into`) + table(out, "to", "No other files.") +
+          h4(`<span class="ft-dot ft-dot-in"></span>Called from`) + table(inn, "from", "No other files.") +
+          (fns.length ? h4(`Functions <span class="ft-muted">${fns.length}</span>`) +
+            linkList(fns, (f) => known.has(f) ? fnLink(f) : `<span class="ft-tag">${esc(f)}</span>`, "") : "")
+        );
+      }
+
       function findDep(pkg) {
         return arr(state.cache[state.current].deps).find((d) => d.package === pkg);
       }
@@ -1093,7 +1251,8 @@
           state.showDeps = o.show_deps !== false;
           state.scrollZoom = o.scroll_zoom === true;
           if (o.colour_by in COLOUR_BY) state.colourBy = o.colour_by;
-          state.initialFocus = o.focus ? fnId(arr(o.focus)[0]) : null;
+          if (o.view === "files" || o.view === "functions") state.view = o.view;
+          state.initialFocus = o.focus ? (state.view === "files" ? fileId : fnId)(arr(o.focus)[0]) : null;
           depsBox.checked = state.showDeps;
           search.placeholder = state.choices.length > Object.keys(state.cache).length
             ? `Search ${state.choices.length.toLocaleString()} packages…` : "Switch package…";

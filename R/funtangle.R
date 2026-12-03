@@ -36,8 +36,11 @@
 #'   or internal; the default), cyclomatic `"complexity"`, `"tests"` (whether
 #'   the tests use them), `"unused"`, or `"coverage"` (needs `coverage` passed
 #'   to [funtangle_graph()]). It can be changed in the widget.
-#' @param focus Name of a function of the first package to select when the
-#'   widget loads, opening its details.
+#' @param focus Name of a function (or, with `view = "files"`, a file) of the
+#'   first package to select when the widget loads, opening its details.
+#' @param view Show `"functions"` (the default) or `"files"`: one box per R
+#'   script, with the calls between files. It can be changed in the widget.
+#'   A [funtangle_files()] graph always opens on the file view.
 #' @param ... Passed to [funtangle_graph()] when `x` holds package names, e.g.
 #'   `include_base = TRUE` or `source = "cran"`.
 #' @param width,height Widget size; any CSS unit.
@@ -60,12 +63,14 @@ funtangle <- function(x,
                       scroll_zoom = FALSE,
                       colour_by = c("type", "complexity", "tests", "unused", "coverage"),
                       focus = NULL,
+                      view = c("functions", "files"),
                       ...,
                       width = "100%",
                       height = "650px",
                       elementId = NULL) {
   layout <- match.arg(layout)
   colour_by <- match.arg(colour_by)
+  view <- match.arg(view)
   data <- lapply(as_graph_list(x, ...), graph_to_widget)
   embedded <- vapply(data, function(d) d$package$name, "")
   names(data) <- embedded
@@ -79,7 +84,8 @@ funtangle <- function(x,
       show_deps = isTRUE(show_deps),
       scroll_zoom = isTRUE(scroll_zoom),
       colour_by = colour_by,
-      focus = focus
+      focus = focus,
+      view = view
     )
   )
 

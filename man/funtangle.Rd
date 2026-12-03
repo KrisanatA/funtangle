@@ -12,6 +12,7 @@ funtangle(
   scroll_zoom = FALSE,
   colour_by = c("type", "complexity", "tests", "unused", "coverage"),
   focus = NULL,
+  view = c("functions", "files"),
   ...,
   width = "100\%",
   height = "650px",
@@ -49,6 +50,10 @@ to \code{\link[=funtangle_graph]{funtangle_graph()}}). It can be changed in the 
 
 \item{focus}{Name of a function of the first package to select when the
 widget loads, opening its details.}
+
+\item{view}{Show \code{"functions"} (the default) or \code{"files"}: one box per R
+script, with the calls between files. It can be changed in the widget.
+A \code{\link[=funtangle_files]{funtangle_files()}} graph always opens on the file view.}
 
 \item{...}{Passed to \code{\link[=funtangle_graph]{funtangle_graph()}} when \code{x} holds package names, e.g.
 \code{include_base = TRUE} or \code{source = "cran"}.}
