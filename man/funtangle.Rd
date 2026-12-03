@@ -48,8 +48,8 @@ or internal; the default), cyclomatic \code{"complexity"}, \code{"tests"} (wheth
 the tests use them), \code{"unused"}, or \code{"coverage"} (needs \code{coverage} passed
 to \code{\link[=funtangle_graph]{funtangle_graph()}}). It can be changed in the widget.}
 
-\item{focus}{Name of a function of the first package to select when the
-widget loads, opening its details.}
+\item{focus}{Name of a function (or, with \code{view = "files"}, a file) of the
+first package to select when the widget loads, opening its details.}
 
 \item{view}{Show \code{"functions"} (the default) or \code{"files"}: one box per R
 script, with the calls between files. It can be changed in the widget.

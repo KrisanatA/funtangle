@@ -1,83 +1,8 @@
-#' Analyse the function call graph of an R package
-#'
-#' Builds the data behind a [funtangle()] widget: every function a package
-#' defines, which of its own functions each one calls (including S3/S4
-#' dispatch and R6 method calls), which functions it uses from other packages,
-#' and per-function metadata: documentation, lines of code, cyclomatic
-#' complexity, fan-in and fan-out, whether it is reachable from the exported
-#' interface, and whether the tests refer to it.
-#'
-#' Code is *parsed*, never run, so packages that are not installed can be
-#' analysed straight from their source.
-#'
-#' @section What counts as a function:
-#' Top-level `name <- function()` definitions (also `=`, chains and
-#' `assign("name", function() ...)`); functions made by factories
-#' (`name <- some_factory(...)`, where the factory is one of the package's own
-#' functions that returns a function, a known one such as `Vectorize()` or
-#' `purrr::partial()`, or any call given a function literal); S4 generics and
-#' methods (`setGeneric()`, `setMethod()`, `setReplaceMethod()`,
-#' `setValidity()`), shown as `generic,Class`; and R6 methods, shown as
-#' `Class$method`, with `self$`, `private$`, `super$` and `Class$new()` calls
-#' resolved.
-#'
-#' @section Where the code comes from:
-#' `package` can be a plain name or a spec:
-#'
-#' | Spec | Source |
-#' |---|---|
-#' | `"dplyr"` | the installed copy, else CRAN |
-#' | `"dplyr@1.0.0"`, `"cran::dplyr@1.0.0"` | that CRAN version (archived versions too) |
-#' | `"bioc::Biobase"` | Bioconductor ([bioc_repos()]) |
-#' | `"universe::r-lib/cli"` | an r-universe (owner/package) |
-#' | `"r-lib/cli"`, `"github::r-lib/cli@v3.6.0"`, `"owner/repo/subdir@ref"` | GitHub |
-#'
-#' @param package Package name, or a spec (see *Where the code comes from*).
-#' @param source Where to read the code from. `"auto"` (default) follows the
-#'   spec in `package`; for a plain name it uses `path` if given, then the
-#'   installed copy, then CRAN. The others force one source: `"installed"`,
-#'   `"cran"`, `"bioc"`, `"universe"`, `"github"` or `"path"`.
-#' @param path Path to a package source directory, for `source = "path"`.
-#' @param version Package version to fetch from a CRAN-like repository; older
-#'   versions come from the repository's archive.
-#' @param ref GitHub branch, tag or commit (default `"HEAD"`).
-#' @param prefer_source For an installed package, analyse the source of the
-#'   same version instead (from CRAN, Bioconductor, its r-universe or the
-#'   GitHub commit it was installed from). Gives exact lines of code, files and
-#'   line numbers, and finds things only visible in source such as top-level
-#'   code. Falls back to the installed copy when the source cannot be fetched
-#'   (for example base packages, which are part of R).
-#' @param include_base Include calls to functions in base R and the default
-#'   packages (`stats`, `utils`, `methods`, ...) that the package does not
-#'   explicitly import. Off by default because it swamps the graph.
-#' @param include_code Include each function's source code in the result.
-#' @param fetch_deps For dependencies imported whole with `import()` (or
-#'   listed in `Depends`) that are not installed, download their source from
-#'   `repos` to learn what they export, so calls into them are recognised.
-#' @param tests Look for the package's tests (`tests/`, `inst/tinytest/`) and
-#'   record which functions they refer to, directly or through other
-#'   functions. Static: nothing is run.
-#' @param coverage Optional line coverage from covr: the result of
-#'   `covr::package_coverage()` (or a data frame with columns `functions` and
-#'   `value`). funtangle never runs tests itself; run covr yourself and pass
-#'   the result to colour functions by coverage.
-#' @param repos CRAN-like repository for CRAN downloads and `fetch_deps`.
-#' @param cache Re-use an earlier result for the same arguments in this R
-#'   session.
-#'
-#' @return A list of class `funtangle_data` with elements `package`,
-#'   `functions`, `docs` and `deps`.
-#' @export
-#' @examples
-#' web <- funtangle_data("tools", include_code = FALSE)
-#' head(as.data.frame(web))
-#' \dontrun{
-#' funtangle_data("dplyr@1.0.0")          # an archived CRAN release
-#' funtangle_data("r-lib/cli")            # GitHub
-#' funtangle_data("bioc::Biobase")        # Bioconductor
-#' funtangle_data("glue", prefer_source = TRUE)
-#' }
-funtangle_data <- function(package,
+# Analyse a package into a list: package-level information, one record per
+# function (calls, callers, dispatch links, metadata) and the dependencies
+# used. funtangle_graph() turns it into a tidygraph network; this list is
+# internal. Arguments are documented in ?funtangle_graph.
+analyse_package <- function(package,
                            source = c("auto", "installed", "cran", "bioc", "universe", "github", "path"),
                            path = NULL,
                            version = NULL,
@@ -284,7 +209,7 @@ funtangle_data <- function(package,
       docs = docs$topics,
       deps = deps
     ),
-    class = "funtangle_data"
+    class = "funtangle_analysis"
   )
 
   if (use_cache) .ft_cache$data[[key]] <- out
@@ -326,61 +251,4 @@ locate_package <- function(package, source, path, version, ref, prefer_source, r
   }
   got <- fetch_source(spec, repos)
   list(dir = got$dir, installed = FALSE, source = spec$source, detail = got$detail, spec = spec)
-}
-
-#' @export
-print.funtangle_data <- function(x, ...) {
-  p <- x$package
-  cat(sprintf("<funtangle_data> %s %s (%s)\n", p$name, p$version, p$source_detail %||% p$source))
-  cat(sprintf(
-    "  %d functions (%d exported), %d lines of code, %d internal calls\n",
-    p$n_functions, p$n_exported, p$total_loc, p$n_edges
-  ))
-  k <- unlist(p$kinds)
-  k <- k[names(k) != "function" & k > 0]
-  if (length(k)) {
-    label <- c(
-      s3_generic = "S3 generic", s3_method = "S3 method", s4_generic = "S4 generic",
-      s4_method = "S4 method", r6_method = "R6 method"
-    )[names(k)]
-    label <- ifelse(k == 1L, label, paste0(label, "s"))
-    cat("  ", paste(sprintf("%d %s", k, label), collapse = ", "), "\n", sep = "")
-  }
-  extra <- c(
-    if (isTRUE(p$n_unused > 0)) sprintf("%d unused", p$n_unused),
-    if (isTRUE(p$n_test_files > 0)) sprintf("%d of %d tested", p$n_tested, p$n_functions),
-    if (!is.na(p$coverage %||% NA)) sprintf("%.1f%% line coverage", p$coverage),
-    if (!is.na(p$mean_complexity %||% NA)) sprintf("mean complexity %.1f", p$mean_complexity)
-  )
-  if (length(extra)) cat("  ", paste(extra, collapse = ", "), "\n", sep = "")
-  if (length(x$deps)) {
-    used <- vapply(x$deps, function(d) sprintf("%s (%d)", d$package, length(d$functions)), "")
-    cat("  uses:", paste(used, collapse = ", "), "\n")
-  }
-  invisible(x)
-}
-
-#' @export
-as.data.frame.funtangle_data <- function(x, ...) {
-  f <- x$functions
-  col <- function(field, type) vapply(f, function(z) z[[field]] %||% type[NA], type)
-  data.frame(
-    name = names(f),
-    kind = col("kind", ""),
-    exported = col("exported", NA),
-    loc = vapply(f, function(z) as.numeric(z$loc), 0),
-    complexity = vapply(f, function(z) as.numeric(z$complexity), 0),
-    n_args = vapply(f, function(z) as.integer(z$n_args), 0L),
-    n_calls = vapply(f, function(z) length(z$calls), 0L),
-    n_callers = vapply(f, function(z) length(z$callers), 0L),
-    n_external = vapply(f, function(z) length(z$external), 0L),
-    fan_in = vapply(f, function(z) as.integer(z$fan_in), 0L),
-    fan_out = vapply(f, function(z) as.integer(z$fan_out), 0L),
-    unused = col("unused", NA),
-    tested = col("tested", ""),
-    coverage = vapply(f, function(z) as.numeric(z$coverage %||% NA), 0),
-    file = col("file", ""),
-    row.names = NULL,
-    stringsAsFactors = FALSE
-  )
 }

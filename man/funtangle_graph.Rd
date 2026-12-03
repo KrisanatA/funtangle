@@ -74,14 +74,42 @@ session.}
 A \code{funtangle_graph}, which is a \code{\link[tidygraph:tbl_graph]{tidygraph::tbl_graph()}}.
 }
 \description{
-Analyses a package (see \code{\link[=funtangle_data]{funtangle_data()}} for what is found and where the
-code can come from) and returns it as a \code{\link[tidygraph:tbl_graph]{tidygraph::tbl_graph()}}: one node
+Analyses a package and returns it as a \code{\link[tidygraph:tbl_graph]{tidygraph::tbl_graph()}}: one node
 per function, one edge per caller-callee pair. Everything about a single
 function is a node column; the number of call sites between two functions
 is the edge \code{weight}. Anything that can be computed from the graph itself,
 such as in- and out-degree, is left to tidygraph:
 \code{mutate(calls_in = centrality_degree(mode = "in", weights = weight))}.
 }
+\details{
+Code is \emph{parsed}, never run, so packages that are not installed can be
+analysed straight from their source.
+}
+\section{What counts as a function}{
+
+Top-level \verb{name <- function()} definitions (also \code{=}, chains and
+\code{assign("name", function() ...)}); functions made by factories
+(\code{name <- some_factory(...)}, where the factory is one of the package's own
+functions that returns a function, a known one such as \code{Vectorize()} or
+\code{purrr::partial()}, or any call given a function literal); S4 generics and
+methods (\code{setGeneric()}, \code{setMethod()}, \code{setReplaceMethod()},
+\code{setValidity()}), shown as \verb{generic,Class}; and R6 methods, shown as
+\code{Class$method}, with \verb{self$}, \verb{private$}, \verb{super$} and \code{Class$new()} calls
+resolved.
+}
+
+\section{Where the code comes from}{
+
+\code{package} can be a plain name or a spec:\tabular{ll}{
+   Spec \tab Source \cr
+   \code{"dplyr"} \tab the installed copy, else CRAN \cr
+   \code{"dplyr@1.0.0"}, \code{"cran::dplyr@1.0.0"} \tab that CRAN version (archived versions too) \cr
+   \code{"bioc::Biobase"} \tab Bioconductor (\code{\link[=bioc_repos]{bioc_repos()}}) \cr
+   \code{"universe::r-lib/cli"} \tab an r-universe (owner/package) \cr
+   \code{"r-lib/cli"}, \code{"github::r-lib/cli@v3.6.0"}, \code{"owner/repo/subdir@ref"} \tab GitHub \cr
+}
+}
+
 \section{Nodes}{
 
 One row per function. \code{name} is unique: \code{fun}, \code{Class$method} (R6),
@@ -125,8 +153,20 @@ source, dependencies and totals) and \code{igraph::graph_attr(g, "funtangle_docs
 
 \examples{
 library(tidygraph)
+\dontrun{
+funtangle_graph("glue")              # installed copy, else CRAN
+funtangle_graph("dplyr@1.0.0")       # an archived CRAN release
+funtangle_graph("r-lib/cli")         # GitHub
+funtangle_graph("bioc::Biobase")     # Bioconductor
+}
 g <- funtangle_graph("shapes", path = funtangle_example())
 g
+
+# with the coverage covr measured for its tests
+g <- funtangle_graph("shapes",
+  path = funtangle_example(),
+  coverage = funtangle_example("coverage")
+)
 
 # the exported functions, with how often they are called
 g |>

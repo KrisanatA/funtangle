@@ -1,5 +1,5 @@
 shapes <- function(...) {
-  funtangle_data("shapes", path = funtangle_example(), cache = FALSE, ...)
+  analyse_package("shapes", path = funtangle_example(), cache = FALSE, ...)
 }
 
 test_that("the example package shows every kind of function", {

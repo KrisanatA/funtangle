@@ -14,18 +14,18 @@
 #'   `"coverage"` for its coverage table.
 #' @return A path, or a data frame with columns `filename`, `functions`,
 #'   `first_line`, `last_line` and `value`, ready for the `coverage`
-#'   argument of [funtangle_data()].
+#'   argument of [funtangle_graph()].
 #' @export
 #' @examples
-#' shapes <- funtangle_data("shapes", path = funtangle_example())
+#' shapes <- funtangle_graph("shapes", path = funtangle_example())
 #' shapes
 #'
 #' # with the coverage of its tests
-#' shapes <- funtangle_data("shapes",
+#' shapes <- funtangle_graph("shapes",
 #'   path = funtangle_example(),
 #'   coverage = funtangle_example("coverage")
 #' )
-#' as.data.frame(shapes)[, c("name", "tested", "coverage")]
+#' tibble::as_tibble(shapes)[, c("name", "tested", "coverage")]
 funtangle_example <- function(what = c("source", "coverage")) {
   what <- match.arg(what)
   if (what == "source") {

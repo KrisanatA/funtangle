@@ -13,7 +13,7 @@ funtangle_example(what = c("source", "coverage"))
 \value{
 A path, or a data frame with columns \code{filename}, \code{functions},
 \code{first_line}, \code{last_line} and \code{value}, ready for the \code{coverage}
-argument of \code{\link[=funtangle_data]{funtangle_data()}}.
+argument of \code{\link[=funtangle_graph]{funtangle_graph()}}.
 }
 \description{
 funtangle ships the source of a small package, \emph{shapes}, written to show
@@ -28,13 +28,13 @@ for its tests (\code{as.data.frame(covr::package_coverage())}, saved with the
 package so that the examples need neither covr nor a test run).
 }
 \examples{
-shapes <- funtangle_data("shapes", path = funtangle_example())
+shapes <- funtangle_graph("shapes", path = funtangle_example())
 shapes
 
 # with the coverage of its tests
-shapes <- funtangle_data("shapes",
+shapes <- funtangle_graph("shapes",
   path = funtangle_example(),
   coverage = funtangle_example("coverage")
 )
-as.data.frame(shapes)[, c("name", "tested", "coverage")]
+tibble::as_tibble(shapes)[, c("name", "tested", "coverage")]
 }

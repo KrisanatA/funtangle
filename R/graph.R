@@ -5,13 +5,70 @@ NULL
 
 #' A package's function calls as a tidygraph network
 #'
-#' Analyses a package (see [funtangle_data()] for what is found and where the
-#' code can come from) and returns it as a [tidygraph::tbl_graph()]: one node
+#' Analyses a package and returns it as a [tidygraph::tbl_graph()]: one node
 #' per function, one edge per caller-callee pair. Everything about a single
 #' function is a node column; the number of call sites between two functions
 #' is the edge `weight`. Anything that can be computed from the graph itself,
 #' such as in- and out-degree, is left to tidygraph:
 #' `mutate(calls_in = centrality_degree(mode = "in", weights = weight))`.
+#'
+#' Code is *parsed*, never run, so packages that are not installed can be
+#' analysed straight from their source.
+#'
+#' @section What counts as a function:
+#' Top-level `name <- function()` definitions (also `=`, chains and
+#' `assign("name", function() ...)`); functions made by factories
+#' (`name <- some_factory(...)`, where the factory is one of the package's own
+#' functions that returns a function, a known one such as `Vectorize()` or
+#' `purrr::partial()`, or any call given a function literal); S4 generics and
+#' methods (`setGeneric()`, `setMethod()`, `setReplaceMethod()`,
+#' `setValidity()`), shown as `generic,Class`; and R6 methods, shown as
+#' `Class$method`, with `self$`, `private$`, `super$` and `Class$new()` calls
+#' resolved.
+#'
+#' @section Where the code comes from:
+#' `package` can be a plain name or a spec:
+#'
+#' | Spec | Source |
+#' |---|---|
+#' | `"dplyr"` | the installed copy, else CRAN |
+#' | `"dplyr@1.0.0"`, `"cran::dplyr@1.0.0"` | that CRAN version (archived versions too) |
+#' | `"bioc::Biobase"` | Bioconductor ([bioc_repos()]) |
+#' | `"universe::r-lib/cli"` | an r-universe (owner/package) |
+#' | `"r-lib/cli"`, `"github::r-lib/cli@v3.6.0"`, `"owner/repo/subdir@ref"` | GitHub |
+#'
+#' @param package Package name, or a spec (see *Where the code comes from*).
+#' @param source Where to read the code from. `"auto"` (default) follows the
+#'   spec in `package`; for a plain name it uses `path` if given, then the
+#'   installed copy, then CRAN. The others force one source: `"installed"`,
+#'   `"cran"`, `"bioc"`, `"universe"`, `"github"` or `"path"`.
+#' @param path Path to a package source directory, for `source = "path"`.
+#' @param version Package version to fetch from a CRAN-like repository; older
+#'   versions come from the repository's archive.
+#' @param ref GitHub branch, tag or commit (default `"HEAD"`).
+#' @param prefer_source For an installed package, analyse the source of the
+#'   same version instead (from CRAN, Bioconductor, its r-universe or the
+#'   GitHub commit it was installed from). Gives exact lines of code, files and
+#'   line numbers, and finds things only visible in source such as top-level
+#'   code. Falls back to the installed copy when the source cannot be fetched
+#'   (for example base packages, which are part of R).
+#' @param include_base Include calls to functions in base R and the default
+#'   packages (`stats`, `utils`, `methods`, ...) that the package does not
+#'   explicitly import. Off by default because it swamps the graph.
+#' @param include_code Include each function's source code in the result.
+#' @param fetch_deps For dependencies imported whole with `import()` (or
+#'   listed in `Depends`) that are not installed, download their source from
+#'   `repos` to learn what they export, so calls into them are recognised.
+#' @param tests Look for the package's tests (`tests/`, `inst/tinytest/`) and
+#'   record which functions they refer to, directly or through other
+#'   functions. Static: nothing is run.
+#' @param coverage Optional line coverage from covr: the result of
+#'   `covr::package_coverage()` (or a data frame with columns `functions` and
+#'   `value`). funtangle never runs tests itself; run covr yourself and pass
+#'   the result to colour functions by coverage.
+#' @param repos CRAN-like repository for CRAN downloads and `fetch_deps`.
+#' @param cache Re-use an earlier result for the same arguments in this R
+#'   session.
 #'
 #' @section Nodes:
 #' One row per function. `name` is unique: `fun`, `Class$method` (R6),
@@ -46,7 +103,6 @@ NULL
 #' source, dependencies and totals) and `igraph::graph_attr(g,
 #' "funtangle_docs")` (the Rd topics, used by the widget).
 #'
-#' @inheritParams funtangle_data
 #' @param include_deps Add the functions used from other packages as nodes,
 #'   with `"external"` edges to them.
 #' @return A `funtangle_graph`, which is a [tidygraph::tbl_graph()].
@@ -55,8 +111,20 @@ NULL
 #' @export
 #' @examples
 #' library(tidygraph)
+#' \dontrun{
+#' funtangle_graph("glue")              # installed copy, else CRAN
+#' funtangle_graph("dplyr@1.0.0")       # an archived CRAN release
+#' funtangle_graph("r-lib/cli")         # GitHub
+#' funtangle_graph("bioc::Biobase")     # Bioconductor
+#' }
 #' g <- funtangle_graph("shapes", path = funtangle_example())
 #' g
+#'
+#' # with the coverage covr measured for its tests
+#' g <- funtangle_graph("shapes",
+#'   path = funtangle_example(),
+#'   coverage = funtangle_example("coverage")
+#' )
 #'
 #' # the exported functions, with how often they are called
 #' g |>
@@ -77,7 +145,7 @@ funtangle_graph <- function(package,
                             coverage = NULL,
                             repos = cran_repos(),
                             cache = TRUE) {
-  d <- funtangle_data(package,
+  d <- analyse_package(package,
     source = source, path = path, version = version, ref = ref,
     prefer_source = prefer_source, include_base = include_base,
     include_code = include_code, fetch_deps = fetch_deps, tests = tests,

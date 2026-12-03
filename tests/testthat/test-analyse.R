@@ -1,10 +1,10 @@
 toy <- function(...) {
-  funtangle_data("toypkg", path = test_path("fixtures", "toypkg"), cache = FALSE, ...)
+  analyse_package("toypkg", path = test_path("fixtures", "toypkg"), cache = FALSE, ...)
 }
 
 test_that("functions are collected from source, of every kind", {
   d <- toy()
-  expect_s3_class(d, "funtangle_data")
+  expect_s3_class(d, "funtangle_analysis")
   expect_setequal(
     names(d$functions),
     c(
@@ -190,7 +190,7 @@ test_that("Rd documentation is parsed and linked by alias", {
 })
 
 test_that("installed packages can be analysed", {
-  d <- funtangle_data("tools", include_code = FALSE)
+  d <- analyse_package("tools", include_code = FALSE)
   expect_gt(d$package$n_functions, 100)
   expect_true(d$functions$Rd_db$exported)
   expect_equal(d$package$source, "installed")
@@ -198,26 +198,13 @@ test_that("installed packages can be analysed", {
 
 test_that("installed R6 classes and S4 methods are collected", {
   skip_if_not_installed("R6")
-  d <- funtangle_data("R6", include_code = FALSE)
+  d <- analyse_package("R6", include_code = FALSE)
   expect_true("R6Class" %in% names(d$functions))
 })
 
-test_that("as.data.frame and print methods work", {
-  d <- toy()
-  df <- as.data.frame(d)
-  expect_equal(nrow(df), length(d$functions))
-  expect_named(df, c(
-    "name", "kind", "exported", "loc", "complexity", "n_args", "n_calls",
-    "n_callers", "n_external", "fan_in", "fan_out", "unused", "tested",
-    "coverage", "file"
-  ))
-  expect_output(print(d), "toypkg 0.0.1")
-  expect_output(print(d), "unused")
-})
-
 test_that("bad input is rejected", {
-  expect_error(funtangle_data(c("a", "b")), "single package")
-  expect_error(funtangle_data("nope", path = tempdir()), "No DESCRIPTION")
+  expect_error(funtangle_graph(c("a", "b")), "single package")
+  expect_error(funtangle_graph("nope", path = tempdir()), "No DESCRIPTION")
 })
 
 test_that("text that is not valid UTF-8 is repaired, not fatal", {
