@@ -1,0 +1,136 @@
+/* Stylesheet for the funtangle vignette (replaces rmarkdown's vignette.css).
+   A comfortable reading column; widgets in a .wide block break out of it to
+   use the width of the window. */
+
+:root {
+  --ink: #1f2430;
+  --muted: #5b6372;
+  --line: #e3e6eb;
+  --soft: #f6f7f9;
+  --accent: #2a55a8;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 32px 20px 80px;
+  background: #fff;
+  color: var(--ink);
+  font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4 { line-height: 1.25; margin: 2em 0 .6em; font-weight: 700; text-wrap: balance; }
+h1.title { font-size: 2.1em; margin: .3em 0 .8em; letter-spacing: -.01em; }
+h2 { font-size: 1.5em; padding-top: .6em; border-top: 1px solid var(--line); }
+h3 { font-size: 1.2em; }
+h4 { font-size: 1em; }
+
+p, ul, ol, table, pre, blockquote { margin: 0 0 1em; }
+ul, ol { padding-left: 1.4em; }
+li { margin: .25em 0; }
+li > p { margin: 0; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+strong { font-weight: 650; }
+
+/* table of contents */
+#TOC {
+  margin: 0 0 2em;
+  padding: 14px 18px;
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: .92em;
+}
+#TOC ul { list-style: none; margin: 0; padding-left: 0; }
+#TOC ul ul { padding-left: 1.1em; }
+#TOC li { margin: .15em 0; }
+@media (min-width: 640px) {
+  #TOC > ul { columns: 2; column-gap: 32px; }
+  #TOC > ul > li { break-inside: avoid; }
+}
+
+/* code */
+code {
+  font-family: var(--mono);
+  font-size: .88em;
+  background: var(--soft);
+  padding: .1em .35em;
+  border-radius: 4px;
+}
+pre {
+  overflow-x: auto;
+  padding: 12px 14px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+pre code { background: none; padding: 0; font-size: inherit; white-space: pre; }
+div.sourceCode { margin: 0 0 1em; background: none; }
+div.sourceCode pre { margin: 0; }
+/* printed results follow their code, in a lighter box */
+div.sourceCode + pre, pre + pre {
+  margin-top: -.6em;
+  background: #fff;
+  border-style: dashed;
+  color: #3b4250;
+}
+
+/* tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .94em;
+}
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+thead th {
+  border-bottom: 2px solid #cfd4dc;
+  font-weight: 650;
+  white-space: nowrap;
+}
+td:first-child { white-space: nowrap; }
+td code { white-space: nowrap; }
+@media (max-width: 600px) {
+  table { display: block; overflow-x: auto; }
+}
+
+blockquote {
+  margin-left: 0;
+  padding: .2em 1em;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+
+hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
+
+img { max-width: 100%; height: auto; }
+
+/* widgets break out of the reading column */
+.wide {
+  width: min(1400px, calc(100vw - 32px));
+  margin: 1.5em 0 1.5em calc((100% - min(1400px, 100vw - 32px)) / 2);
+}
+.wide .html-widget { margin: 0; }
+.wide div.sourceCode {
+  max-width: 740px;
+  margin: 0 auto 12px;
+}
+
+.caption, .note {
+  color: var(--muted);
+  font-size: .92em;
+}

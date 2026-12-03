@@ -1,0 +1,20 @@
+dependencies:
+  - name: cytoscape
+    version: 3.35.0
+    src: htmlwidgets/lib/cytoscape
+    script: cytoscape.min.js
+  - name: cytoscape-dagre
+    version: 4.1.0
+    src: htmlwidgets/lib/cytoscape-dagre
+    script: cytoscape-dagre.min.js
+  - name: funtangle-css
+    version: 0.1.0
+    src: htmlwidgets/lib/funtangle
+    stylesheet: funtangle.css
+  - name: cytoscape-fcose
+    version: 2.2.0
+    src: htmlwidgets/lib/cytoscape-fcose
+    script:
+      - layout-base.js
+      - cose-base.js
+      - cytoscape-fcose.js

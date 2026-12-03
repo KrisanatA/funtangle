@@ -1,0 +1,349 @@
+---
+title: "Untangling R packages with funtangle"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    css: funtangle.css
+vignette: >
+  %\VignetteIndexEntry{Untangling R packages with funtangle}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+options(width = 72)
+library(funtangle)
+```
+
+funtangle draws the *function call graph* of an R package. Every box is a
+function, and every arrow means "this function calls that one". Click any
+function to see its documentation, arguments, lines of code, callers, callees
+and source code. The grey boxes are other packages, and each holds only the
+functions the package actually uses from it.
+
+## Live demo
+
+The widget below has three packages embedded: funtangle itself, `parallel`
+and `splines`. Switch between them with the search box in the top-left
+corner.
+
+::: wide
+```{r demo}
+funtangle(c("funtangle", "parallel", "splines"), height = "820px")
+```
+:::
+
+Things to try:
+
+* **Click a function.** What it calls lights up in orange and what calls it in
+  purple. The details panel (beside the graph, or below it on narrower
+  pages) shows its documentation, signature and source, and every function
+  named there is a link.
+* **Double-click a function.** The graph shrinks to that function's
+  *neighbourhood*: everything up to two calls away in either direction. Click
+  the orange chip in the toolbar, or press Esc, to see the whole package again.
+* **Type in *Find function*.** Matching functions are highlighted; press Enter
+  to jump to the first one.
+* **Switch to `parallel`** and look at the grey boxes. `parallel` reaches into
+  `tools`, `compiler`, and optional backends such as `snow` and `Rmpi`. Click a
+  grey box to see which functions are used and by whom.
+* **Change the layout** or untick *Dependencies* and see how the picture
+  changes.
+* **Zoom** with the buttons in the top-right corner of the graph, with
+  Ctrl + scroll (⌘ + scroll on a Mac), or by pinching on a trackpad. Plain
+  scrolling moves the page past the widget. Drag the background to pan. If a
+  package is too big to show readably all at once, the widget opens zoomed in
+  on its most connected function. Press ⤢ to see the whole graph.
+
+How to read the boxes:
+
+| Look | Meaning |
+|---|---|
+| filled blue | exported function (part of the package's public API) |
+| white with blue border | internal helper |
+| dashed border | S3 method, registered in the NAMESPACE |
+| double border | recursive: the function calls itself |
+| grey, inside a grey box | a function from a dependency |
+| taller box | more lines of code |
+
+## Using funtangle
+
+### One call
+
+`funtangle()` takes one or more package names. The first package is shown
+first; the others are in the search box.
+
+```{r, eval = FALSE}
+funtangle("glue")
+funtangle(c("dplyr", "tidyr", "purrr"))
+```
+
+Useful arguments:
+
+* `layout`: the starting layout. The default `"auto"` uses a layered
+  `"dagre"` layout, with callers to the left of what they call, for packages
+  of up to 250 functions. Above that it uses `"fcose"`, a force-directed
+  layout that stays fast on big graphs. The widget's *Layout* menu changes it
+  at any time.
+* `show_deps = FALSE`: start without the grey dependency boxes.
+* `scroll_zoom = TRUE`: zoom with the plain mouse wheel. Leave it off in
+  documents, where the wheel should scroll the page; `funtangle_app()` turns it
+  on because the widget fills the window there.
+* `height`, `width`: any CSS size.
+* Anything else is passed on to `funtangle_data()` (see below), for example
+  `include_base = TRUE` or `source = "cran"`.
+
+### In Quarto and R Markdown
+
+A chunk that returns a widget is all you need. This vignette is itself an
+R Markdown document.
+
+````markdown
+```{r}
+funtangle::funtangle(c("glue", "foodwebr"), height = "650px")
+```
+````
+
+A rendered HTML page has no R session behind it. So every package you want
+readers to explore is analysed **when the document renders** and embedded in
+the page, and the search box switches between those packages. To let readers
+search the whole of CRAN, use Shiny.
+
+For a big package, `include_code = FALSE` leaves out the source code and keeps
+the page small:
+
+```{r, eval = FALSE}
+funtangle("tools", include_code = FALSE)
+```
+
+### In Shiny
+
+In Shiny, the search box can cover every package on CRAN. Packages are loaded
+on demand: when someone picks a package the page doesn't have yet, the widget
+asks the server for it, and the server analyses it and sends it back.
+
+```{r, eval = FALSE}
+library(shiny)
+library(funtangle)
+
+ui <- fluidPage(
+  funtangleOutput("web", height = "720px")
+)
+
+server <- function(input, output, session) {
+  # embed one package to start with, and offer all of CRAN in the search box
+  output$web <- renderFuntangle({
+    funtangle("glue", choices = cran_packages())
+  })
+
+  # answer the widget's requests for packages it does not have yet
+  funtangle_observe("web")
+}
+
+shinyApp(ui, server)
+```
+
+You can also start a ready-made app with one line:
+
+```{r, eval = FALSE}
+funtangle_app("dplyr")
+```
+
+The widget also reports what the user is doing, so the rest of your app can
+react:
+
+| Input | Value |
+|---|---|
+| `input$web_package` | name of the package being shown |
+| `input$web_function` | the function last clicked: `list(package, name, external)` |
+| `input$web_request` | a package the user picked that is not loaded yet |
+
+To push a package to the widget from your own code, such as from a
+`selectInput()` elsewhere on the page, use a proxy:
+
+```{r, eval = FALSE}
+observeEvent(input$other_picker, {
+  funtangle_update(funtangle_proxy("web"), input$other_picker)
+})
+```
+
+Packages already sent stay cached in the browser, so switching back to one is
+instant. On the server, `funtangle_data()` caches its results for the rest of
+the R session.
+
+## Working with the data directly
+
+The widget is a front end to `funtangle_data()`, which returns an ordinary R
+list that you can explore yourself:
+
+```{r}
+d <- funtangle_data("splines")
+d
+```
+
+`as.data.frame()` gives one row per function, which is handy for finding the
+largest or most-connected functions:
+
+```{r}
+df <- as.data.frame(d)
+head(df[order(-df$loc), c("name", "exported", "loc", "n_calls", "n_callers")])
+```
+
+Each function's record holds everything the details panel shows:
+
+```{r}
+f <- d$functions$splineDesign
+str(f[c("name", "exported", "loc", "args", "calls", "callers", "external", "topic")])
+d$docs[[f$topic]]$title
+```
+
+`d$deps` lists, for each dependency, the functions used from it and which of
+the package's own functions call them:
+
+```{r}
+vapply(d$deps, function(x) {
+  paste0(x$package, ": ", paste(vapply(x$functions, `[[`, "", "name"), collapse = ", "))
+}, "")
+```
+
+## How it works
+
+funtangle works in two halves. The R half analyses a package into a list, and
+the JavaScript half draws it.
+
+### 1. Finding the code
+
+`funtangle_data()` first decides where to read the package from (the
+`source` argument):
+
+| `source` | Reads | Good for |
+|---|---|---|
+| `"installed"` | the functions in the installed namespace | speed; anything you have installed |
+| `"cran"` | the source tarball, downloaded from CRAN and unpacked | packages you don't have installed; exact file names, line numbers and line counts |
+| `"path"` | a source directory on disk, `path = "."` | the package you are writing |
+| `"auto"` *(default)* | `"path"` if `path` is given, otherwise the installed copy, otherwise CRAN | |
+
+From source files, funtangle collects every top-level
+`name <- function(...)` assignment (also with `=`, `<<-`, and chains like
+`a <- b <- function()`). It keeps where each one starts and its exact text.
+Installed packages usually don't keep their source, so their code is
+recovered by deparsing. Line counts are then a close approximation rather
+than exact.
+
+**Code is parsed, never run.** That is what makes it safe to point
+funtangle at any package on CRAN without installing it.
+
+### 2. Finding the calls
+
+Each function's body is walked as an R syntax tree, and funtangle records:
+
+* every symbol in **call position**, like `helper` in `helper(x)`
+* every **`pkg::fun`** or `pkg:::fun`
+* **functions passed by name**, as in `lapply(x, helper)` or
+  `do.call("helper", args)`, because a bare symbol that names one of the
+  package's own functions counts as a call
+
+and skips what only *looks* like a call:
+
+* anything inside a formula (`y ~ log(x)`), `quote()` or `bquote()`
+* the right-hand side of `x$name` and `x@name`
+* function arguments and local variables that happen to share a name with a
+  function
+
+You can watch it work on a single function with the internal helper:
+
+```{r}
+fun <- quote(function(x, n = 2) {
+  y <- helper(x)            # call
+  z <- lapply(y, passed)    # `passed` is passed by name
+  stats::median(y)          # qualified call
+  model <- y ~ not_a_call(x)  # inside a formula: ignored
+  x$also_not_a_call         # after `$`: ignored
+})
+str(funtangle:::find_references(fun[[2]], fun[[3]]))
+```
+
+### 3. Deciding which package a call belongs to
+
+A name like `median` could be the package's own function or come from any of
+its dependencies. funtangle resolves it in the same order R does when the
+code runs:
+
+1. the package's **own functions**
+2. functions brought in by **`importFrom()`** in the NAMESPACE
+3. exports of packages brought in whole by **`import()`**, or listed in
+   **`Depends`**
+4. base R and the default packages (`stats`, `utils`, `methods`, ...), but
+   only if the package declares them or you set `include_base = TRUE`
+
+Explicit `pkg::fun` calls go straight to `pkg`. The result is two lists per
+function: calls to its own functions (the blue arrows) and calls into other
+packages (the grey dashed arrows). Callers are then filled in by reversing
+the calls.
+
+Calls into base R are left out by default because nearly every function calls
+`length()`, `is.null()` or `paste()`, and they would drown out the structure.
+Here is `splines` with them included:
+
+::: wide
+```{r demo-base}
+funtangle(funtangle_data("splines", include_base = TRUE), height = "700px")
+```
+:::
+
+### 4. Collecting metadata
+
+* **Documentation** is read from the package's Rd files (installed help, or
+  `man/*.Rd` in source) with `tools::Rd_db()`. Each function is linked to the
+  topic that lists it as an `\alias`. The title, description, arguments and
+  return value are converted to plain text, with inline code kept as code.
+* **Lines of code** count non-blank lines that are not just a comment.
+* **Exported** status and **S3 methods** come from the NAMESPACE file.
+* **Dependencies** and which field declares them (`Imports`, `Depends`,
+  `Suggests`, ...) come from DESCRIPTION.
+
+### 5. Drawing it
+
+`funtangle()` packs one or more of these lists into an
+[htmlwidget](https://www.htmlwidgets.org). In the browser,
+[Cytoscape.js](https://js.cytoscape.org) draws the graph. Each dependency
+becomes a *compound node*, a grey box whose children are the functions used
+from it, so the layout keeps them grouped. The layouts come from the
+`cytoscape-dagre` and `cytoscape-fcose` extensions. All of the JavaScript is
+bundled with the package, so pages work offline.
+
+In Shiny, the round trip for a package the page doesn't have yet goes like
+this:
+
+1. The user picks a package in the search box.
+2. The widget sets `input$<id>_request` and shows a loading notice.
+3. `funtangle_observe()` sees the request and calls `funtangle_data()`, which
+   downloads the package from CRAN if it isn't installed.
+4. The result is sent back with `session$sendCustomMessage()`. The widget
+   caches it and draws it, or shows the error if the analysis failed.
+
+## Limits
+
+* Functions **created programmatically** are not found: R6 class methods,
+  `setMethod()` bodies, and functions built by factories or in loops. Only
+  top-level `name <- function()` definitions count.
+* For packages imported whole with `import(pkg)`, funtangle needs `pkg`
+  installed to know which names it exports. Without it, those calls are
+  missed unless they are written `pkg::fun`.
+* A function that is only ever called through a **string built at run time**,
+  or through method dispatch, has no visible caller.
+* Very large packages (thousands of functions) take a few seconds to lay out.
+  Use *Find function* and double-click to work one neighbourhood at a time.
+
+## Options
+
+```{r, eval = FALSE}
+options(
+  funtangle.repos = "https://cloud.r-project.org", # where to search and download
+  funtangle.cache_dir = "~/.cache/funtangle"       # where CRAN sources are unpacked
+)
+```
+
+funtangle was inspired by [foodwebr](https://github.com/lewinfox/foodwebr),
+which draws function dependency graphs with Graphviz.

@@ -1,0 +1,10 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.github$
+^inst/examples/.*_files$
+^inst/examples/.*\.html$
+^README\.Rmd$
+^LICENSE$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$

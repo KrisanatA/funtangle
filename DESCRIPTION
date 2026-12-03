@@ -1,0 +1,31 @@
+Package: funtangle
+Title: Interactive Function Call Graphs for R Packages
+Version: 0.1.0
+Authors@R:
+    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
+Description: An 'htmlwidget' that draws how the functions of an R package
+    call one another, with per-function documentation, lines of code,
+    arguments and source, and the functions used from each dependency.
+    Packages are analysed by parsing their code, so any package on CRAN
+    can be explored without installing it. Works in 'Quarto' and
+    'R Markdown' documents and in 'Shiny' apps, where the built-in search
+    box can load any CRAN package on demand. Inspired by 'foodwebr'.
+License: GPL (>= 3)
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Depends:
+    R (>= 4.1)
+Imports:
+    htmlwidgets,
+    tools,
+    utils
+Suggests:
+    shiny,
+    testthat (>= 3.0.0),
+    knitr,
+    rmarkdown
+Config/testthat/edition: 3
+VignetteBuilder: knitr
+URL: https://github.com/KrisanatA/funtangle
+BugReports: https://github.com/KrisanatA/funtangle/issues
+Config/roxygen2/version: 8.1.0

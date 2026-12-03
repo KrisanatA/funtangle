@@ -1,0 +1,228 @@
+#' Interactive function call graph of an R package
+#'
+#' Draws how the functions of a package call one another. Click a function to
+#' see its documentation, arguments, lines of code, callers, callees and
+#' source. The packages it depends on are drawn in grey boxes holding just the
+#' functions that are used from them.
+#'
+#' The widget has a search box for switching package.
+#'
+#' * **Static pages** (Quarto, R Markdown, saved HTML): every package in `x`
+#'   is analysed now and embedded in the page, and the search box switches
+#'   between them.
+#' * **Shiny**: also pass `choices` (for example [cran_packages()]). Picking a
+#'   package that is not embedded asks the server for it; call
+#'   [funtangle_observe()] in the server function to answer those requests.
+#'
+#' @param x Package name(s) to embed, as a character vector, or one or more
+#'   [funtangle_data()] results (a single one, or a list of them). The first
+#'   is shown when the widget loads.
+#' @param choices Extra package names to offer in the search box. In Shiny
+#'   these are fetched on demand; on a static page they are listed but cannot
+#'   be loaded, so leave this `NULL` there.
+#' @param layout Initial graph layout. `"auto"` (default) uses `"dagre"` for
+#'   packages of up to 250 functions and `"fcose"` above that. `"dagre"` is
+#'   layered (callers to the left of callees), `"fcose"` and `"cose"` are
+#'   force directed (`"fcose"` is much faster), and there are also
+#'   `"breadthfirst"`, `"concentric"` and `"grid"`. It can be changed in the
+#'   widget.
+#' @param show_deps Draw the grey dependency boxes initially.
+#' @param scroll_zoom Zoom the graph with the plain mouse wheel. Off by default
+#'   so that scrolling a document moves past the widget; zoom with Ctrl/Cmd +
+#'   wheel, a trackpad pinch or the zoom buttons instead. Turn it on when the
+#'   widget fills the whole page, as in [funtangle_app()].
+#' @param ... Passed to [funtangle_data()] when `x` holds package names, e.g.
+#'   `include_base = TRUE` or `source = "cran"`.
+#' @param width,height Widget size; any CSS unit.
+#' @param elementId Optional element id.
+#'
+#' @return An htmlwidget.
+#' @export
+#' @examples
+#' \dontrun{
+#' funtangle("tools")
+#' funtangle(c("glue", "tools"), layout = "cose")
+#' }
+funtangle <- function(x,
+                      choices = NULL,
+                      layout = c("auto", "dagre", "fcose", "cose", "breadthfirst", "concentric", "grid"),
+                      show_deps = TRUE,
+                      scroll_zoom = FALSE,
+                      ...,
+                      width = "100%",
+                      height = "650px",
+                      elementId = NULL) {
+  layout <- match.arg(layout)
+  data <- as_data_list(x, ...)
+  embedded <- vapply(data, function(d) d$package$name, "")
+  names(data) <- embedded
+
+  widget_x <- list(
+    packages = lapply(data, unclass),
+    choices = sort(unique(c(embedded, choices %||% character()))),
+    selected = if (length(embedded)) embedded[[1]] else NULL,
+    options = list(
+      layout = layout,
+      show_deps = isTRUE(show_deps),
+      scroll_zoom = isTRUE(scroll_zoom)
+    )
+  )
+
+  htmlwidgets::createWidget(
+    name = "funtangle",
+    x = widget_x,
+    width = width,
+    height = height,
+    package = "funtangle",
+    elementId = elementId,
+    sizingPolicy = htmlwidgets::sizingPolicy(
+      defaultWidth = "100%",
+      defaultHeight = 650,
+      browser.fill = TRUE,
+      knitr.figure = FALSE,
+      knitr.defaultWidth = "100%",
+      knitr.defaultHeight = 650
+    )
+  )
+}
+
+as_data_list <- function(x, ...) {
+  if (missing(x) || is.null(x)) {
+    return(list())
+  }
+  if (inherits(x, "funtangle_data")) {
+    return(list(x))
+  }
+  if (is.character(x)) {
+    return(lapply(unique(x), funtangle_data, ...))
+  }
+  if (is.list(x) && all(vapply(x, inherits, NA, "funtangle_data"))) {
+    return(unname(x))
+  }
+  stop("`x` must be package names or funtangle_data() results.", call. = FALSE)
+}
+
+#' Shiny bindings for funtangle
+#'
+#' Output and render functions for using [funtangle()] in Shiny.
+#'
+#' The widget reports back to the server through these inputs, where `id` is
+#' the `outputId`:
+#'
+#' * `input$<id>_package`: the package currently shown.
+#' * `input$<id>_function`: the function last clicked, a list with `package`
+#'   and `name` (and `external = TRUE` for a function from a dependency).
+#' * `input$<id>_request`: a package the user picked that is not loaded yet;
+#'   [funtangle_observe()] answers these.
+#'
+#' @param outputId Output variable to read from.
+#' @param width,height Any valid CSS unit.
+#' @param expr An expression that returns a [funtangle()] widget.
+#' @param env The environment in which to evaluate `expr`.
+#' @param quoted Is `expr` a quoted expression?
+#' @name funtangle-shiny
+#' @export
+funtangleOutput <- function(outputId, width = "100%", height = "650px") {
+  htmlwidgets::shinyWidgetOutput(outputId, "funtangle", width, height, package = "funtangle")
+}
+
+#' @rdname funtangle-shiny
+#' @export
+renderFuntangle <- function(expr, env = parent.frame(), quoted = FALSE) {
+  if (!quoted) expr <- substitute(expr)
+  htmlwidgets::shinyRenderWidget(expr, funtangleOutput, env, quoted = TRUE)
+}
+
+#' Update a funtangle widget from a Shiny server
+#'
+#' `funtangle_proxy()` refers to a widget that is already on the page, and
+#' `funtangle_update()` sends it a new package without re-drawing the whole
+#' widget (packages already sent stay cached in the browser).
+#' `funtangle_observe()` wires this up for you: it answers every package the
+#' user picks in the widget's search box.
+#'
+#' @param outputId The id used in [funtangleOutput()].
+#' @param session The Shiny session.
+#' @param proxy A `funtangle_proxy` object.
+#' @param x A package name or a [funtangle_data()] result.
+#' @param ... Passed to [funtangle_data()].
+#' @return `funtangle_proxy()` returns a proxy object; `funtangle_update()`
+#'   returns the proxy invisibly; `funtangle_observe()` returns the observer.
+#' @export
+#' @examples
+#' \dontrun{
+#' library(shiny)
+#' ui <- fluidPage(funtangleOutput("web"))
+#' server <- function(input, output, session) {
+#'   output$web <- renderFuntangle(funtangle("glue", choices = cran_packages()))
+#'   funtangle_observe("web")
+#' }
+#' shinyApp(ui, server)
+#' }
+funtangle_proxy <- function(outputId, session = shiny::getDefaultReactiveDomain()) {
+  if (is.null(session)) stop("funtangle_proxy() must be called from a Shiny server.", call. = FALSE)
+  structure(list(id = session$ns(outputId), session = session), class = "funtangle_proxy")
+}
+
+#' @rdname funtangle_proxy
+#' @export
+funtangle_update <- function(proxy, x, ...) {
+  stopifnot(inherits(proxy, "funtangle_proxy"))
+  pkg <- if (inherits(x, "funtangle_data")) x$package$name else x
+  send <- function(type, ...) {
+    proxy$session$sendCustomMessage("funtangle-message", list(
+      id = proxy$id, type = type, package = pkg, ...
+    ))
+  }
+  data <- tryCatch(
+    if (inherits(x, "funtangle_data")) x else funtangle_data(x, ...),
+    error = function(e) e
+  )
+  if (inherits(data, "error")) {
+    send("error", message = conditionMessage(data))
+  } else {
+    send("data", data = unclass(data))
+  }
+  invisible(proxy)
+}
+
+#' @rdname funtangle_proxy
+#' @export
+funtangle_observe <- function(outputId, ..., session = shiny::getDefaultReactiveDomain()) {
+  proxy <- funtangle_proxy(outputId, session)
+  args <- list(...)
+  shiny::observeEvent(session$input[[paste0(outputId, "_request")]], {
+    req <- session$input[[paste0(outputId, "_request")]]
+    do.call(funtangle_update, c(list(proxy, req$package), args))
+  })
+}
+
+#' Explore any CRAN package in a Shiny app
+#'
+#' Launches a small app with a funtangle widget whose search box covers all of
+#' CRAN. Packages are analysed from their source tarball (or the installed
+#' copy), so nothing needs installing.
+#'
+#' @param package Package to show first.
+#' @param choices Package names to search; defaults to all of CRAN.
+#' @param ... Passed to [funtangle_data()].
+#' @return A Shiny app object; printing it runs the app.
+#' @export
+#' @examples
+#' \dontrun{
+#' funtangle_app("dplyr")
+#' }
+funtangle_app <- function(package = "funtangle", choices = cran_packages(), ...) {
+  ui <- shiny::fillPage(
+    padding = 8,
+    title = "funtangle",
+    funtangleOutput("web", height = "100%")
+  )
+  server <- function(input, output, session) {
+    output$web <- renderFuntangle(
+      funtangle(package, choices = choices, scroll_zoom = TRUE, ...)
+    )
+    funtangle_observe("web", ...)
+  }
+  shiny::shinyApp(ui, server)
+}

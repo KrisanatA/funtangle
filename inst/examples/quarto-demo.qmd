@@ -1,0 +1,29 @@
+---
+title: "funtangle in Quarto"
+format:
+  html:
+    page-layout: full
+---
+
+Static pages have no R session behind them, so the packages you want to show
+are analysed when the document renders and embedded in the page. The search
+box switches between them.
+
+```{r}
+library(funtangle)
+funtangle(c("glue", "foodwebr"), height = "650px")
+```
+
+Big packages are easier to read one neighbourhood at a time: type a function
+name in *Find function*, then double-click it.
+
+```{r}
+funtangle("tools", include_code = FALSE, height = "650px")
+```
+
+Analyse a package straight from its CRAN source, even if it is not installed,
+and include calls into base R:
+
+```{r}
+funtangle(funtangle_data("zeallot", source = "cran", include_base = TRUE))
+```
