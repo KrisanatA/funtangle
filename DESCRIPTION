@@ -16,8 +16,12 @@ Roxygen: list(markdown = TRUE)
 Depends:
     R (>= 4.1)
 Imports:
+    dplyr,
     htmlwidgets,
+    igraph,
     methods,
+    tibble,
+    tidygraph,
     tools,
     utils
 Suggests:
@@ -31,4 +35,4 @@ Config/testthat/edition: 3
 VignetteBuilder: knitr
 URL: https://github.com/KrisanatA/funtangle
 BugReports: https://github.com/KrisanatA/funtangle/issues
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.1
