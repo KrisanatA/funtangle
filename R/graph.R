@@ -1,5 +1,8 @@
 # The tidy interface: a package as a tidygraph network.
 
+#' @importFrom dplyr .data
+NULL
+
 #' A package's function calls as a tidygraph network
 #'
 #' Analyses a package (see [funtangle_data()] for what is found and where the
@@ -181,4 +184,85 @@ print.funtangle_graph <- function(x, ...) {
     ))
   }
   NextMethod()
+}
+
+#' Collapse a funtangle graph to the files the functions live in
+#'
+#' Groups the functions of a [funtangle_graph()] by the R script they are
+#' defined in. Each file becomes one node and the calls between files become
+#' edges, so you can see how the package's files depend on one another. It
+#' works on whatever is left of the graph, so you can filter functions first.
+#'
+#' @section Nodes:
+#' `name` (the file, as in `R/<name>`), `internal`, `n_functions`,
+#' `n_exported`, `loc` (lines of code, summed), `mean_complexity` and
+#' `max_complexity`. With `include_deps = TRUE`, each dependency package used
+#' is a node too (`internal = FALSE`).
+#'
+#' @section Edges:
+#' `type` (`"call"`, `"dispatch"` or `"external"`), `weight` (call sites
+#' summed over every function pair between the two files) and `n_pairs` (the
+#' number of distinct caller-callee pairs).
+#'
+#' @param graph A [funtangle_graph()].
+#' @param loops Keep calls between functions in the same file, as loops.
+#' @param include_deps Add each dependency package as a node, with
+#'   `"external"` edges from the files that use it.
+#' @return A `funtangle_graph` with one node per file.
+#' @export
+#' @examples
+#' g <- funtangle_graph("shapes", path = funtangle_example())
+#' funtangle_files(g)
+funtangle_files <- function(graph, loops = FALSE, include_deps = FALSE) {
+  if (!inherits(graph, "tbl_graph")) {
+    stop("`graph` must be a funtangle_graph().", call. = FALSE)
+  }
+  if (identical(igraph::graph_attr(graph, "funtangle_level"), "file")) {
+    return(graph)
+  }
+  nodes <- tibble::as_tibble(graph, active = "nodes")
+  edges <- tibble::as_tibble(graph, active = "edges")
+  own <- nodes[nodes$internal & !is.na(nodes$file), ]
+  if (!nrow(own)) {
+    stop("No function has a file. Installed packages keep no file names; ",
+      "use `prefer_source = TRUE` or a source copy.",
+      call. = FALSE
+    )
+  }
+
+  file_nodes <- own |>
+    dplyr::group_by(name = .data$file) |>
+    dplyr::summarise(
+      internal = TRUE,
+      n_functions = dplyr::n(),
+      n_exported = sum(.data$exported %in% TRUE),
+      loc = sum(.data$loc, na.rm = TRUE),
+      mean_complexity = round(mean(.data$complexity, na.rm = TRUE), 1),
+      max_complexity = max(.data$complexity, na.rm = TRUE)
+    )
+
+  # where each end of an edge goes: its file, or the package for a dependency
+  place <- ifelse(nodes$internal, nodes$file, if (include_deps) nodes$package else NA_character_)
+  edges$from <- place[edges$from]
+  edges$to <- place[edges$to]
+  edges <- edges[!is.na(edges$from) & !is.na(edges$to), ]
+  if (!loops) edges <- edges[edges$from != edges$to, ]
+  file_edges <- edges |>
+    dplyr::group_by(.data$from, .data$to, .data$type) |>
+    dplyr::summarise(weight = sum(.data$weight), n_pairs = dplyr::n(), .groups = "drop")
+
+  if (include_deps) {
+    dep_names <- setdiff(unique(file_edges$to[file_edges$type == "external"]), file_nodes$name)
+    if (length(dep_names)) {
+      file_nodes <- dplyr::bind_rows(file_nodes, tibble::tibble(name = sort(dep_names), internal = FALSE))
+    }
+  }
+
+  g <- tidygraph::tbl_graph(nodes = file_nodes, edges = file_edges, directed = TRUE, node_key = "name")
+  for (a in c("funtangle_package", "funtangle_docs")) {
+    g <- igraph::set_graph_attr(g, a, igraph::graph_attr(graph, a))
+  }
+  g <- igraph::set_graph_attr(g, "funtangle_level", "file")
+  class(g) <- unique(c("funtangle_graph", class(g)))
+  g
 }

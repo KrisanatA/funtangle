@@ -89,3 +89,51 @@ test_that("package information and class survive tidygraph verbs", {
   expect_equal(igraph::graph_attr(g, "funtangle_package")$name, "shapes")
   expect_output(print(g), "funtangle function graph: shapes")
 })
+
+test_that("funtangle_files() makes one node per file, with summed metadata", {
+  g <- shapes_graph()
+  f <- funtangle_files(g)
+  expect_s3_class(f, "funtangle_graph")
+  expect_equal(igraph::graph_attr(f, "funtangle_level"), "file")
+  n <- nodes_of(f)
+  expect_setequal(n$name, c("canvas.R", "factories.R", "polygon.R", "shapes.R"))
+  fn <- nodes_of(g)
+  fn <- fn[fn$internal, ]
+  expect_equal(sum(n$n_functions), nrow(fn))
+  expect_equal(sum(n$loc), sum(fn$loc))
+  expect_output(print(f), "funtangle file graph")
+})
+
+test_that("calls between files are summed into weighted edges", {
+  g <- shapes_graph()
+  fn <- nodes_of(g)
+  e <- edges_of(g)
+  e <- e[e$type == "call", ]
+  file_of <- stats::setNames(fn$file, fn$name)
+  across <- e[file_of[e$from] == "factories.R" & file_of[e$to] == "shapes.R", ]
+
+  fe <- edges_of(funtangle_files(g))
+  hit <- fe[fe$from == "factories.R" & fe$to == "shapes.R" & fe$type == "call", ]
+  expect_equal(hit$weight, sum(across$weight))
+  expect_equal(hit$n_pairs, nrow(across))
+  expect_false(any(fe$from == fe$to))
+  expect_true(any(edges_of(funtangle_files(g, loops = TRUE))$from ==
+    edges_of(funtangle_files(g, loops = TRUE))$to))
+})
+
+test_that("funtangle_files() can add dependency packages and works after filtering", {
+  g <- shapes_graph()
+  f <- funtangle_files(g, include_deps = TRUE)
+  n <- nodes_of(f)
+  expect_true(all(c("methods", "stats", "tools") %in% n$name[!n$internal]))
+  expect_true(any(edges_of(f)$type == "external"))
+
+  only <- g |> tidygraph::activate("nodes") |> dplyr::filter(file %in% "canvas.R")
+  expect_equal(nodes_of(funtangle_files(only))$name, "canvas.R")
+})
+
+test_that("funtangle_files() needs file names", {
+  g <- funtangle_graph("tools", include_code = FALSE, tests = FALSE)
+  skip_if(any(!is.na(nodes_of(g)$file)), "tools was installed with source references")
+  expect_error(funtangle_files(g), "prefer_source")
+})
