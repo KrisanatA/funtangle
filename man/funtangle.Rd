@@ -10,6 +10,8 @@ funtangle(
   layout = c("auto", "dagre", "fcose", "cose", "breadthfirst", "concentric", "grid"),
   show_deps = TRUE,
   scroll_zoom = FALSE,
+  colour_by = c("type", "complexity", "tests", "unused", "coverage"),
+  focus = NULL,
   ...,
   width = "100\%",
   height = "650px",
@@ -38,6 +40,14 @@ widget.}
 so that scrolling a document moves past the widget; zoom with Ctrl/Cmd +
 wheel, a trackpad pinch or the zoom buttons instead. Turn it on when the
 widget fills the whole page, as in \code{\link[=funtangle_app]{funtangle_app()}}.}
+
+\item{colour_by}{How to colour functions initially: by \code{"type"} (exported
+or internal; the default), cyclomatic \code{"complexity"}, \code{"tests"} (whether
+the tests use them), \code{"unused"}, or \code{"coverage"} (needs \code{coverage} passed
+to \code{\link[=funtangle_data]{funtangle_data()}}). It can be changed in the widget.}
+
+\item{focus}{Name of a function of the first package to select when the
+widget loads, opening its details.}
 
 \item{...}{Passed to \code{\link[=funtangle_data]{funtangle_data()}} when \code{x} holds package names, e.g.
 \code{include_base = TRUE} or \code{source = "cran"}.}
@@ -71,4 +81,7 @@ package that is not embedded asks the server for it; call
 funtangle("tools")
 funtangle(c("glue", "tools"), layout = "cose")
 }
+# the example package, coloured by complexity, opened on one function
+shapes <- funtangle_data("shapes", path = funtangle_example())
+funtangle(shapes, colour_by = "complexity", focus = "classify")
 }

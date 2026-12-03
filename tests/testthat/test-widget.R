@@ -37,3 +37,12 @@ test_that("Shiny bindings exist", {
   expect_s3_class(out, "shiny.tag.list")
   expect_error(funtangle_proxy("web", session = NULL), "Shiny server")
 })
+
+test_that("colour_by and focus are passed to the widget", {
+  w <- funtangle(funtangle_data("shapes", path = funtangle_example()),
+    colour_by = "complexity", focus = "classify"
+  )
+  expect_equal(w$x$options$colour_by, "complexity")
+  expect_equal(w$x$options$focus, "classify")
+  expect_error(funtangle("shapes", colour_by = "rainbow"))
+})

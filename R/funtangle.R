@@ -31,6 +31,12 @@
 #'   so that scrolling a document moves past the widget; zoom with Ctrl/Cmd +
 #'   wheel, a trackpad pinch or the zoom buttons instead. Turn it on when the
 #'   widget fills the whole page, as in [funtangle_app()].
+#' @param colour_by How to colour functions initially: by `"type"` (exported
+#'   or internal; the default), cyclomatic `"complexity"`, `"tests"` (whether
+#'   the tests use them), `"unused"`, or `"coverage"` (needs `coverage` passed
+#'   to [funtangle_data()]). It can be changed in the widget.
+#' @param focus Name of a function of the first package to select when the
+#'   widget loads, opening its details.
 #' @param ... Passed to [funtangle_data()] when `x` holds package names, e.g.
 #'   `include_base = TRUE` or `source = "cran"`.
 #' @param width,height Widget size; any CSS unit.
@@ -43,16 +49,22 @@
 #' funtangle("tools")
 #' funtangle(c("glue", "tools"), layout = "cose")
 #' }
+#' # the example package, coloured by complexity, opened on one function
+#' shapes <- funtangle_data("shapes", path = funtangle_example())
+#' funtangle(shapes, colour_by = "complexity", focus = "classify")
 funtangle <- function(x,
                       choices = NULL,
                       layout = c("auto", "dagre", "fcose", "cose", "breadthfirst", "concentric", "grid"),
                       show_deps = TRUE,
                       scroll_zoom = FALSE,
+                      colour_by = c("type", "complexity", "tests", "unused", "coverage"),
+                      focus = NULL,
                       ...,
                       width = "100%",
                       height = "650px",
                       elementId = NULL) {
   layout <- match.arg(layout)
+  colour_by <- match.arg(colour_by)
   data <- as_data_list(x, ...)
   embedded <- vapply(data, function(d) d$package$name, "")
   names(data) <- embedded
@@ -64,7 +76,9 @@ funtangle <- function(x,
     options = list(
       layout = layout,
       show_deps = isTRUE(show_deps),
-      scroll_zoom = isTRUE(scroll_zoom)
+      scroll_zoom = isTRUE(scroll_zoom),
+      colour_by = colour_by,
+      focus = focus
     )
   )
 
@@ -144,7 +158,8 @@ renderFuntangle <- function(expr, env = parent.frame(), quoted = FALSE) {
 #' @param outputId The id used in [funtangleOutput()].
 #' @param session The Shiny session.
 #' @param proxy A `funtangle_proxy` object.
-#' @param x A package name or a [funtangle_data()] result.
+#' @param x A package name or spec (such as `"r-lib/cli"` or `"glue@1.6.0"`;
+#'   see [funtangle_data()]), or a [funtangle_data()] result.
 #' @param ... Passed to [funtangle_data()].
 #' @return `funtangle_proxy()` returns a proxy object; `funtangle_update()`
 #'   returns the proxy invisibly; `funtangle_observe()` returns the observer.
@@ -168,10 +183,12 @@ funtangle_proxy <- function(outputId, session = shiny::getDefaultReactiveDomain(
 #' @export
 funtangle_update <- function(proxy, x, ...) {
   stopifnot(inherits(proxy, "funtangle_proxy"))
-  pkg <- if (inherits(x, "funtangle_data")) x$package$name else x
+  # `request` is what was asked for (maybe a spec such as "r-lib/cli" or
+  # "glue@1.6.0"); the widget files the result under that name
+  request <- if (inherits(x, "funtangle_data")) x$package$name else x
   send <- function(type, ...) {
     proxy$session$sendCustomMessage("funtangle-message", list(
-      id = proxy$id, type = type, package = pkg, ...
+      id = proxy$id, type = type, package = request, request = request, ...
     ))
   }
   data <- tryCatch(

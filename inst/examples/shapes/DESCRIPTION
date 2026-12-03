@@ -1,0 +1,10 @@
+Package: shapes
+Title: Toy Geometry for the funtangle Examples
+Version: 0.1.0
+Authors@R: person("Example", "Author", email = "author@example.com", role = c("aut", "cre"))
+Description: A small package written to show what funtangle finds: S3
+    generics and methods, an S4 class, R6 classes, function factories,
+    complex functions, dead code and tests.
+License: GPL (>= 3)
+Imports: methods, R6, stats, tools
+Suggests: testthat (>= 3.0.0)

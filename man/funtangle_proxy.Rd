@@ -19,7 +19,8 @@ funtangle_observe(outputId, ..., session = shiny::getDefaultReactiveDomain())
 
 \item{proxy}{A \code{funtangle_proxy} object.}
 
-\item{x}{A package name or a \code{\link[=funtangle_data]{funtangle_data()}} result.}
+\item{x}{A package name or spec (such as \code{"r-lib/cli"} or \code{"glue@1.6.0"};
+see \code{\link[=funtangle_data]{funtangle_data()}}), or a \code{\link[=funtangle_data]{funtangle_data()}} result.}
 
 \item{...}{Passed to \code{\link[=funtangle_data]{funtangle_data()}}.}
 }

@@ -2,7 +2,7 @@ Package: funtangle
 Title: Interactive Function Call Graphs for R Packages
 Version: 0.1.0
 Authors@R:
-    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
+    person("Janith", "Wanniarachchi", , "janithcwanni@gmail.com", role = c("aut", "cre"))
 Description: An 'htmlwidget' that draws how the functions of an R package
     call one another, with per-function documentation, lines of code,
     arguments and source, and the functions used from each dependency.
@@ -17,11 +17,14 @@ Depends:
     R (>= 4.1)
 Imports:
     htmlwidgets,
+    methods,
     tools,
     utils
 Suggests:
+    covr,
     shiny,
     testthat (>= 3.0.0),
+    withr,
     knitr,
     rmarkdown
 Config/testthat/edition: 3

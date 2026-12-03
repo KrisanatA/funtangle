@@ -6,28 +6,41 @@
 \usage{
 funtangle_data(
   package,
-  source = c("auto", "installed", "cran", "path"),
+  source = c("auto", "installed", "cran", "bioc", "universe", "github", "path"),
   path = NULL,
+  version = NULL,
+  ref = NULL,
+  prefer_source = getOption("funtangle.prefer_source", FALSE),
   include_base = FALSE,
   include_code = TRUE,
+  fetch_deps = getOption("funtangle.fetch_deps", TRUE),
+  tests = TRUE,
+  coverage = NULL,
   repos = cran_repos(),
   cache = TRUE
 )
 }
 \arguments{
-\item{package}{Name of the package to analyse.}
+\item{package}{Package name, or a spec (see \emph{Where the code comes from}).}
 
-\item{source}{Where to read the code from.
-\itemize{
-\item \code{"auto"} (default): \code{"path"} if \code{path} is given, otherwise the installed
-copy if there is one, otherwise CRAN.
-\item \code{"installed"}: the installed package (its namespace is loaded).
-\item \code{"cran"}: download and unpack the source tarball from \code{repos}.
-\item \code{"path"}: a package source directory given by \code{path} (handy for the
-package you are developing).
-}}
+\item{source}{Where to read the code from. \code{"auto"} (default) follows the
+spec in \code{package}; for a plain name it uses \code{path} if given, then the
+installed copy, then CRAN. The others force one source: \code{"installed"},
+\code{"cran"}, \code{"bioc"}, \code{"universe"}, \code{"github"} or \code{"path"}.}
 
-\item{path}{Path to a package source directory, used when \code{source = "path"}.}
+\item{path}{Path to a package source directory, for \code{source = "path"}.}
+
+\item{version}{Package version to fetch from a CRAN-like repository; older
+versions come from the repository's archive.}
+
+\item{ref}{GitHub branch, tag or commit (default \code{"HEAD"}).}
+
+\item{prefer_source}{For an installed package, analyse the source of the
+same version instead (from CRAN, Bioconductor, its r-universe or the
+GitHub commit it was installed from). Gives exact lines of code, files and
+line numbers, and finds things only visible in source such as top-level
+code. Falls back to the installed copy when the source cannot be fetched
+(for example base packages, which are part of R).}
 
 \item{include_base}{Include calls to functions in base R and the default
 packages (\code{stats}, \code{utils}, \code{methods}, ...) that the package does not
@@ -35,7 +48,20 @@ explicitly import. Off by default because it swamps the graph.}
 
 \item{include_code}{Include each function's source code in the result.}
 
-\item{repos}{CRAN-like repository used when \code{source = "cran"}.}
+\item{fetch_deps}{For dependencies imported whole with \code{import()} (or
+listed in \code{Depends}) that are not installed, download their source from
+\code{repos} to learn what they export, so calls into them are recognised.}
+
+\item{tests}{Look for the package's tests (\verb{tests/}, \verb{inst/tinytest/}) and
+record which functions they refer to, directly or through other
+functions. Static: nothing is run.}
+
+\item{coverage}{Optional line coverage from covr: the result of
+\code{covr::package_coverage()} (or a data frame with columns \code{functions} and
+\code{value}). funtangle never runs tests itself; run covr yourself and pass
+the result to colour functions by coverage.}
+
+\item{repos}{CRAN-like repository for CRAN downloads and \code{fetch_deps}.}
 
 \item{cache}{Re-use an earlier result for the same arguments in this R
 session.}
@@ -45,16 +71,49 @@ A list of class \code{funtangle_data} with elements \code{package},
 \code{functions}, \code{docs} and \code{deps}.
 }
 \description{
-Builds the data behind a \code{\link[=funtangle]{funtangle()}} widget: every function defined by a
-package, which of its own functions each one calls, which functions it uses
-from other packages, and per-function metadata (documentation, lines of
-code, arguments, source file and the source code itself).
+Builds the data behind a \code{\link[=funtangle]{funtangle()}} widget: every function a package
+defines, which of its own functions each one calls (including S3/S4
+dispatch and R6 method calls), which functions it uses from other packages,
+and per-function metadata: documentation, lines of code, cyclomatic
+complexity, fan-in and fan-out, whether it is reachable from the exported
+interface, and whether the tests refer to it.
 }
 \details{
 Code is \emph{parsed}, never run, so packages that are not installed can be
-analysed straight from their CRAN source tarball.
+analysed straight from their source.
 }
+\section{What counts as a function}{
+
+Top-level \verb{name <- function()} definitions (also \code{=}, chains and
+\code{assign("name", function() ...)}); functions made by factories
+(\code{name <- some_factory(...)}, where the factory is one of the package's own
+functions that returns a function, a known one such as \code{Vectorize()} or
+\code{purrr::partial()}, or any call given a function literal); S4 generics and
+methods (\code{setGeneric()}, \code{setMethod()}, \code{setReplaceMethod()},
+\code{setValidity()}), shown as \verb{generic,Class}; and R6 methods, shown as
+\code{Class$method}, with \verb{self$}, \verb{private$}, \verb{super$} and \code{Class$new()} calls
+resolved.
+}
+
+\section{Where the code comes from}{
+
+\code{package} can be a plain name or a spec:\tabular{ll}{
+   Spec \tab Source \cr
+   \code{"dplyr"} \tab the installed copy, else CRAN \cr
+   \code{"dplyr@1.0.0"}, \code{"cran::dplyr@1.0.0"} \tab that CRAN version (archived versions too) \cr
+   \code{"bioc::Biobase"} \tab Bioconductor (\code{\link[=bioc_repos]{bioc_repos()}}) \cr
+   \code{"universe::r-lib/cli"} \tab an r-universe (owner/package) \cr
+   \code{"r-lib/cli"}, \code{"github::r-lib/cli@v3.6.0"}, \code{"owner/repo/subdir@ref"} \tab GitHub \cr
+}
+}
+
 \examples{
 web <- funtangle_data("tools", include_code = FALSE)
-head(names(web$functions))
+head(as.data.frame(web))
+\dontrun{
+funtangle_data("dplyr@1.0.0")          # an archived CRAN release
+funtangle_data("r-lib/cli")            # GitHub
+funtangle_data("bioc::Biobase")        # Bioconductor
+funtangle_data("glue", prefer_source = TRUE)
+}
 }

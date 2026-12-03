@@ -79,8 +79,17 @@
     { selector: "node.fn.exported", style: {
       "background-color": "#3b6fd4", "border-color": "#2a55a8", "color": "#ffffff"
     } },
-    { selector: "node.fn.s3", style: { "border-style": "dashed" } },
+    // methods: dashed; generics: thick; S4: cut corners; R6: barrel
+    { selector: "node.fn.s3_method, node.fn.s4_method", style: { "border-style": "dashed" } },
+    { selector: "node.fn.s3_generic, node.fn.s4_generic", style: { "border-width": 3 } },
+    { selector: "node.fn.s4_generic, node.fn.s4_method", style: { "shape": "cut-rectangle" } },
+    { selector: "node.fn.r6_method", style: { "shape": "barrel" } },
     { selector: "node.fn.recursive", style: { "border-style": "double", "border-width": 4 } },
+    // "Colour by" overlays replace the exported/internal colours
+    { selector: "node.fn.cb", style: {
+      "background-color": "data(cb)", "color": "data(cbText)", "border-color": "data(cbBorder)"
+    } },
+    { selector: "node.fn.cb.exported", style: { "border-width": 2.5 } },
     { selector: "node.ext", style: {
       "background-color": "#dcdcdc", "border-color": "#c2c2c2", "color": "#555555",
       "font-size": 11
@@ -100,6 +109,10 @@
     { selector: "edge.ext", style: {
       "line-style": "dashed", "line-color": "#c8c8c8", "target-arrow-color": "#c8c8c8"
     } },
+    { selector: "edge.dispatch", style: {
+      "line-style": "dotted", "width": 1.8, "line-color": "#1f9e89", "target-arrow-color": "#1f9e89",
+      "target-arrow-shape": "triangle-tee"
+    } },
     { selector: ".faded", style: { "opacity": 0.12 } },
     { selector: "node.dep.faded", style: { "opacity": 0.35 } },
     { selector: "edge.out", style: {
@@ -112,6 +125,53 @@
     { selector: "node.match", style: { "border-color": "#e8743b", "border-width": 3 } }
   ];
 
+  const kindOf = (f) => f.kind || (f.s3 ? "s3_method" : "function");
+  const KIND_LABEL = {
+    function: "function", s3_generic: "S3 generic", s3_method: "S3 method",
+    s4_generic: "S4 generic", s4_method: "S4 method", r6_method: "R6 method"
+  };
+  const KIND_PLURAL = {
+    function: "functions", s3_generic: "S3 generics", s3_method: "S3 methods",
+    s4_generic: "S4 generics", s4_method: "S4 methods", r6_method: "R6 methods"
+  };
+  const isNA = (v) => v == null || v === "NA" || (typeof v === "number" && isNaN(v));
+
+  // "Colour by" schemes: each maps a function to one of its bins
+  // [label, background, text]. `has` says whether the data supports it.
+  const NA_BIN = ["no data", "#e6e6e6", "#666666"];
+  const COLOUR_BY = {
+    type: { label: "type" },
+    complexity: {
+      label: "complexity", title: "Cyclomatic complexity (decision points + 1)",
+      bins: [["1–2", "#f7f7f7", "#333333"], ["3–5", "#fddbc7", "#333333"],
+             ["6–10", "#f4a582", "#222222"], ["11–20", "#d6604d", "#ffffff"],
+             ["> 20", "#b2182b", "#ffffff"]],
+      bin: (f) => { const c = f.complexity; return isNA(c) ? null : c <= 2 ? 0 : c <= 5 ? 1 : c <= 10 ? 2 : c <= 20 ? 3 : 4; },
+      has: (fns) => fns.some((f) => !isNA(f.complexity))
+    },
+    tests: {
+      label: "tests", title: "Whether the package's tests use the function",
+      bins: [["called by tests", "#1a9850", "#ffffff"], ["reached via calls", "#a6d96a", "#1d3b10"],
+             ["not reached", "#fdae61", "#3a2200"]],
+      bin: (f) => ({ direct: 0, indirect: 1, none: 2 })[f.tested] ?? null,
+      has: (fns) => fns.some((f) => !isNA(f.tested))
+    },
+    unused: {
+      label: "unused", title: "Functions nothing exported, registered or hooked can reach",
+      bins: [["used", "#e8eefb", "#1d3b78"], ["unused", "#f46d43", "#ffffff"]],
+      bin: (f) => (f.unused === true ? 1 : f.unused === false ? 0 : null),
+      has: (fns) => fns.some((f) => typeof f.unused === "boolean")
+    },
+    coverage: {
+      label: "coverage", title: "Share of the function's expressions run by the tests (covr)",
+      bins: [["0%", "#d73027", "#ffffff"], ["1–49%", "#fc8d59", "#222222"],
+             ["50–79%", "#fee08b", "#333333"], ["80–99%", "#91cf60", "#1d3b10"],
+             ["100%", "#1a9850", "#ffffff"]],
+      bin: (f) => { const c = f.coverage; return isNA(c) ? null : c <= 0 ? 0 : c < 50 ? 1 : c < 80 ? 2 : c < 100 ? 3 : 4; },
+      has: (fns) => fns.some((f) => !isNA(f.coverage))
+    }
+  };
+
   HTMLWidgets.widget({
     name: "funtangle",
     type: "output",
@@ -120,7 +180,7 @@
       const state = {
         cache: {}, choices: [], embedded: new Set(), current: null, cy: null,
         layout: "auto", scrollZoom: false, showDeps: true, hideIsolated: false, focus: null,
-        scope: null, loading: null
+        scope: null, loading: null, colourBy: "type"
       };
 
       // ---- DOM ---------------------------------------------------------------
@@ -146,6 +206,11 @@
       layoutSel.setAttribute("aria-label", "Layout");
       Object.keys(LAYOUTS).forEach((k) => layoutSel.append(new Option(k, k)));
 
+      const colourSel = h("select", "ft-colour");
+      colourSel.setAttribute("aria-label", "Colour functions by");
+      colourSel.title = "Colour functions by";
+      Object.keys(COLOUR_BY).forEach((k) => colourSel.append(new Option("Colour: " + COLOUR_BY[k].label, k)));
+
       const depsLbl = h("label", "ft-toggle", '<input type="checkbox" checked> Dependencies');
       const depsBox = depsLbl.querySelector("input");
       const isoLbl = h("label", "ft-toggle", '<input type="checkbox"> Hide unconnected');
@@ -159,20 +224,14 @@
       scopeChip.title = "Show the whole package again";
       scopeChip.addEventListener("click", () => setScope(null));
 
-      bar.append(combo, filter, layoutSel, depsLbl, isoLbl, scopeChip, h("span", "ft-spacer"), panelBtn);
+      bar.append(combo, filter, layoutSel, colourSel, depsLbl, isoLbl, scopeChip, h("span", "ft-spacer"), panelBtn);
 
       const body = h("div", "ft-body");
       const graph = h("div", "ft-graph");
       const panel = h("div", "ft-panel");
       const overlay = h("div", "ft-overlay");
       const tip = h("div", "ft-tip");
-      const legend = h("div", "ft-legend",
-        '<span><i class="ft-sw ft-sw-exp"></i>exported</span>' +
-        '<span><i class="ft-sw ft-sw-int"></i>internal</span>' +
-        '<span><i class="ft-sw ft-sw-ext"></i>dependency</span>' +
-        '<span><i class="ft-sw ft-sw-s3"></i>S3 method</span>' +
-        '<span><i class="ft-sw ft-sw-rec"></i>recursive</span>' +
-        '<span class="ft-legend-note">box height ∝ lines of code</span>');
+      const legend = h("div", "ft-legend");
       const zoomBox = h("div", "ft-zoom");
       const zIn = h("button", "", "+"), zOut = h("button", "", "\u2212"), zFit = h("button", "", "\u2922");
       [[zIn, "Zoom in"], [zOut, "Zoom out"], [zFit, "Fit whole graph"]].forEach(([b, t]) => {
@@ -200,7 +259,10 @@
           state.current = name;
           state.loading = null;
           setOverlay(null);
-          draw();
+          // open on the requested function the first time only
+          const f0 = state.initialFocus;
+          state.initialFocus = null;
+          draw(f0 || undefined);
           if (shiny()) Shiny.setInputValue(el.id + "_package", name);
           return;
         }
@@ -217,15 +279,17 @@
       }
 
       function receive(msg) {
+        // filed under what was asked for, which may be a spec ("r-lib/cli")
+        const key = msg.request || msg.package;
         if (msg.type === "data") {
-          state.cache[msg.package] = msg.data;
-          state.embedded.add(msg.package);
-          if (!state.choices.includes(msg.package)) state.choices.push(msg.package);
-          if (state.loading === msg.package || !state.current) showPackage(msg.package);
+          state.cache[key] = msg.data;
+          state.embedded.add(key);
+          if (!state.choices.includes(key)) state.choices.push(key);
+          if (state.loading === key || !state.current) showPackage(key);
         } else if (msg.type === "error") {
-          if (state.loading === msg.package) {
+          if (state.loading === key) {
             state.loading = null;
-            setOverlay(`<div>Could not analyse <b>${esc(msg.package)}</b></div>` +
+            setOverlay(`<div>Could not analyse <b>${esc(key)}</b></div>` +
                        `<div class="ft-muted">${esc(msg.message)}</div>`);
           }
         }
@@ -250,10 +314,25 @@
           state.embedded.has(b) - state.embedded.has(a));
         return out;
       }
+      // in Shiny anything typed can be requested: a name not in the list, or a
+      // spec such as owner/repo, pkg@1.0.0, bioc::pkg or universe::owner/pkg
+      const SPEC_RE = /^[A-Za-z0-9._:/@-]+$/;
+      function requestable(q) {
+        q = q.trim();
+        return shiny() && q && SPEC_RE.test(q) && !state.choices.includes(q) ? q : null;
+      }
       function renderList() {
-        shown = matches(search.value === state.current ? "" : search.value);
+        const q = search.value === state.current ? "" : search.value;
+        shown = matches(q);
         list.innerHTML = "";
-        if (!shown.length) {
+        const req = requestable(q);
+        if (req) {
+          const li = h("li", "ft-spec", `Analyse <code>${esc(req)}</code>`);
+          li.setAttribute("role", "option");
+          li.title = "Fetch and analyse this package or spec";
+          li.addEventListener("mousedown", (e) => { e.preventDefault(); showPackage(req); });
+          list.append(li);
+        } else if (!shown.length) {
           list.append(h("li", "ft-empty", "No matching packages"));
         }
         shown.forEach((n, i) => {
@@ -278,13 +357,15 @@
           if (list.style.display !== "block") renderList();
           active = Math.max(0, Math.min(shown.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
           renderList();
-          const a = list.children[active];
+          const a = list.querySelector(".ft-active");
           if (a) a.scrollIntoView({ block: "nearest" });
         } else if (e.key === "Enter") {
           e.preventDefault();
           if (active < 0) shown = matches(search.value); // value may not have fired "input"
-          const pick = shown[active >= 0 ? active : 0] ||
-            (state.choices.includes(search.value.trim()) ? search.value.trim() : null);
+          const typed = search.value.trim();
+          const pick = active >= 0 ? shown[active]
+            : (/[/@:]/.test(typed) && requestable(typed)) || shown[0] ||
+              (state.choices.includes(typed) ? typed : requestable(typed));
           if (pick) { showPackage(pick); search.blur(); }
         } else if (e.key === "Escape") {
           closeList();
@@ -306,8 +387,8 @@
         const have = new Set(fns.map((f) => f.name));
         fns.forEach((f) => {
           const rec = arr(f.calls).includes(f.name);
-          const cls = ["fn", f.exported ? "exported" : "internal", f.s3 ? "s3" : "",
-                       rec ? "recursive" : ""].join(" ");
+          const cls = ["fn", f.exported ? "exported" : "internal", kindOf(f),
+                       rec ? "recursive" : "", f.unused === true ? "unused" : ""].join(" ");
           nodes.push({ group: "nodes", classes: cls,
                        data: Object.assign({ id: fnId(f.name), label: f.name, kind: "fn", name: f.name },
                                            nodeSize(f.name, f.loc, false)) });
@@ -315,6 +396,12 @@
             if (!have.has(c) || c === f.name) return; // recursion: shown as a double border
             edges.push({ group: "edges", classes: "int",
                          data: { id: "e:" + f.name + "->" + c, source: fnId(f.name), target: fnId(c) } });
+          });
+          // a generic dispatches to its methods
+          arr(f.dispatches).forEach((m) => {
+            if (!have.has(m) || m === f.name) return;
+            edges.push({ group: "edges", classes: "dispatch",
+                         data: { id: "d:" + f.name + "->" + m, source: fnId(f.name), target: fnId(m) } });
           });
         });
         if (state.showDeps) {
@@ -352,6 +439,68 @@
           return kept.concat(edges.filter((e) => ids.has(e.data.source) && ids.has(e.data.target)));
         }
         return all;
+      }
+
+      function colourScheme() {
+        const fns = vals((state.cache[state.current] || {}).functions);
+        const s = COLOUR_BY[state.colourBy];
+        return s && s.bins && s.has(fns) ? s : null;
+      }
+
+      // colour function nodes by the chosen measure (no relayout needed)
+      function applyColours() {
+        const cy = state.cy, data = state.cache[state.current];
+        if (!cy || !data) return;
+        const s = colourScheme();
+        cy.batch(() => cy.nodes(".fn").forEach((n) => {
+          if (!s) { n.removeClass("cb"); return; }
+          const f = data.functions[n.data("name")] || {};
+          const i = s.bin(f);
+          const [, bg, fg] = i == null ? NA_BIN : s.bins[i];
+          n.data({ cb: bg, cbText: fg, cbBorder: f.exported ? "#1d3b78" : "#8c96ad" });
+          n.addClass("cb");
+        }));
+        renderLegend();
+      }
+
+      // grey out measures this package has no data for (coverage needs covr
+      // results; tests need a tests/ folder)
+      function syncColourSel() {
+        const fns = vals((state.cache[state.current] || {}).functions);
+        Array.from(colourSel.options).forEach((o) => {
+          const sch = COLOUR_BY[o.value];
+          o.disabled = !!sch.bins && !sch.has(fns);
+          o.title = o.disabled ? `No ${sch.label} data for this package` : (sch.title || "");
+        });
+        colourSel.value = colourScheme() ? state.colourBy : "type";
+      }
+
+      function renderLegend() {
+        const data = state.cache[state.current];
+        if (!data) { legend.innerHTML = ""; return; }
+        const fns = vals(data.functions);
+        const s = colourScheme();
+        const sw = (style, label, cls) =>
+          `<span><i class="ft-sw ${cls || ""}" style="${style}"></i>${esc(label)}</span>`;
+        let html = "";
+        if (s) {
+          html += `<span class="ft-legend-title" title="${esc(s.title)}">${esc(s.label)}:</span>`;
+          html += s.bins.map(([l, bg]) => sw(`background:${bg};border-color:#8c96ad`, l)).join("");
+          if (fns.some((f) => s.bin(f) == null)) html += sw(`background:${NA_BIN[1]};border-color:#bbb`, NA_BIN[0]);
+          html += `<span class="ft-legend-note">thick border = exported</span>`;
+        } else {
+          html += sw("", "exported", "ft-sw-exp") + sw("", "internal", "ft-sw-int") +
+                  (state.showDeps && arr(data.deps).length ? sw("", "dependency", "ft-sw-ext") : "");
+          const kinds = new Set(fns.map(kindOf));
+          if (kinds.has("s3_generic") || kinds.has("s4_generic")) html += sw("", "generic", "ft-sw-gen");
+          if (kinds.has("s3_method") || kinds.has("s4_method")) html += sw("", "method", "ft-sw-s3");
+          if (kinds.has("s4_generic") || kinds.has("s4_method")) html += sw("", "S4", "ft-sw-s4");
+          if (kinds.has("r6_method")) html += sw("", "R6", "ft-sw-r6");
+          if (fns.some((f) => arr(f.dispatches).length)) html += `<span><i class="ft-ln-disp"></i>dispatch</span>`;
+          if (fns.some((f) => arr(f.calls).includes(f.name))) html += sw("", "recursive", "ft-sw-rec");
+          html += `<span class="ft-legend-note">box height ∝ lines of code</span>`;
+        }
+        legend.innerHTML = html;
       }
 
       // callers and callees of `id`, up to `depth` steps either way
@@ -413,7 +562,7 @@
           const rows = Math.ceil(n / cols);
           const id = "proxy:" + p.id();
           grids.push({ p, kids, cw, ch, cols, rows, id });
-          proxyEls.push({ group: "nodes", classes: "proxy", data: { id, w: cols * cw, h: rows * ch } });
+          proxyEls.push({ group: "nodes", classes: "proxy", data: { id, label: "", w: cols * cw, h: rows * ch } });
           kids.incomers("node").forEach((c) => {
             if (c.isChild() && c.parent().same(p)) return;
             proxyEls.push({ group: "edges", classes: "proxy",
@@ -549,8 +698,10 @@
         // cytoscape appends its own canvas container; keep overlays on top
         graph.append(overlay, tip, legend, zoomBox, hint);
         bindEvents();
+        syncColourSel();
+        applyColours();
         renderOverview();
-        runLayout(() => { if (focusId) select(focusId); });
+        runLayout(() => { if (focusId) select(focusId, state.cy.nodes().length > 60); });
       }
 
       function bindEvents() {
@@ -570,9 +721,13 @@
         if (d.kind === "fn") {
           const f = data.functions[d.name] || {};
           const doc = f.topic && data.docs ? data.docs[f.topic] : null;
-          html = `<b>${esc(d.name)}</b>` + (doc && doc.title ? `<div>${rich(doc.title)}</div>` : "") +
-            `<div class="ft-muted">${plural(f.loc || 0, "line")} · calls ${arr(f.calls).length} · ` +
-            `called by ${arr(f.callers).length}</div>`;
+          const k = kindOf(f);
+          html = `<b>${esc(d.name)}</b>` + (k !== "function" ? ` <span class="ft-muted">${KIND_LABEL[k]}</span>` : "") +
+            (doc && doc.title ? `<div>${rich(doc.title)}</div>` : "") +
+            `<div class="ft-muted">${plural(f.loc || 0, "line")}` +
+            (isNA(f.complexity) ? "" : ` · complexity ${f.complexity}`) +
+            ` · fan-in ${f.fan_in ?? arr(f.callers).length} · fan-out ${f.fan_out ?? arr(f.calls).length}</div>` +
+            (f.unused === true ? `<div class="ft-warn-text">unused: nothing reaches it</div>` : "");
         } else if (d.kind === "ext") {
           html = `<b>${esc(d.pkg)}::${esc(d.name)}</b>`;
         } else {
@@ -661,6 +816,7 @@
       });
 
       layoutSel.addEventListener("change", () => { state.layout = layoutSel.value; runLayout(); });
+      colourSel.addEventListener("change", () => { state.colourBy = colourSel.value; applyColours(); });
       root.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && state.scope && e.target.tagName !== "INPUT") setScope(null);
       });
@@ -703,6 +859,14 @@
                `<div class="ft-stat-l">${esc(label)}</div></div>`;
       }
 
+      function h4(text) {
+        return `<div class="ft-h4" role="heading" aria-level="4">${text}</div>`;
+      }
+      function fnTable(items, value) {
+        return `<table class="ft-table">${items.map((f) =>
+          `<tr><td>${fnLink(f.name)}</td><td class="ft-num">${value(f)}</td></tr>`).join("")}</table>`;
+      }
+
       function renderOverview() {
         const data = state.cache[state.current];
         if (!data) return;
@@ -710,29 +874,58 @@
         const topLoc = fns.slice().sort((a, b) => b.loc - a.loc).slice(0, 8);
         const topCalled = fns.filter((f) => arr(f.callers).length)
           .sort((a, b) => arr(b.callers).length - arr(a.callers).length).slice(0, 8);
+        const topComplex = fns.filter((f) => f.complexity > 1)
+          .sort((a, b) => b.complexity - a.complexity).slice(0, 8);
+        const unusedFns = fns.filter((f) => f.unused === true).map((f) => f.name).sort();
         const declared = [].concat(arr(p.depends), arr(p.imports));
-        const unused = declared.filter((d) => !deps.some((x) => x.package === d));
+        const unusedDeps = declared.filter((d) => !deps.some((x) => x.package === d));
+        const kinds = p.kinds || {};
+        const kindLine = Object.keys(kinds).filter((k) => k !== "function" && kinds[k] > 0)
+          .map((k) => `${kinds[k]} ${kinds[k] === 1 ? KIND_LABEL[k] : KIND_PLURAL[k]}`);
+        const tested = fns.filter((f) => !isNA(f.tested));
+        const nDirect = tested.filter((f) => f.tested === "direct").length;
+        const nIndirect = tested.filter((f) => f.tested === "indirect").length;
+        let tests;
+        if (!tested.length) {
+          tests = `<div class="ft-muted">No tests found${p.source === "installed" ? " (installed packages often ship without them)" : ""}.</div>`;
+        } else {
+          tests = `<div class="ft-small">${plural(p.n_test_files || 0, "test file")}: ` +
+            `${nDirect} functions called directly, ${nIndirect} reached through them, ` +
+            `${tested.length - nDirect - nIndirect} not reached.</div>` +
+            (isNA(p.coverage) ? `<div class="ft-muted ft-small">Pass <code>coverage = covr::package_coverage()</code> for line coverage.</div>`
+              : `<div class="ft-small">Line coverage: <b>${esc(p.coverage)}%</b></div>`);
+        }
         setPanel(
-          `<div class="ft-kicker">Package · ${esc(p.source)}</div>` +
+          `<div class="ft-kicker">Package · ${esc(p.source_detail || p.source)}</div>` +
           `<div class="ft-h3" role="heading" aria-level="3">${esc(p.name)} <span class="ft-ver">${esc(p.version || "")}</span></div>` +
           (p.title ? `<div class="ft-title">${rich(p.title)}</div>` : "") +
           `<div class="ft-stats">${stat("functions", p.n_functions)}${stat("exported", p.n_exported)}` +
-          `${stat("lines of code", p.total_loc)}${stat("internal calls", p.n_edges)}</div>` +
+          `${stat("lines of code", p.total_loc)}${stat("internal calls", p.n_edges)}` +
+          (isNA(p.mean_complexity) ? "" : stat("mean complexity", p.mean_complexity)) +
+          (isNA(p.n_unused) ? "" : stat("unused", p.n_unused)) +
+          (tested.length ? stat("tested", `${nDirect + nIndirect}/${fns.length}`) : "") +
+          (isNA(p.coverage) ? "" : stat("line coverage", p.coverage + "%")) + `</div>` +
+          (kindLine.length ? `<div class="ft-small ft-kinds">${kindLine.map(esc).join(" · ")}` +
+            (p.n_dispatch ? ` · ${plural(p.n_dispatch, "dispatch link")}` : "") + `</div>` : "") +
+          (p.source === "installed" ? `<div class="ft-muted ft-small">Read from the installed copy: line counts come from deparsed code and there are no file/line numbers. Use <code>prefer_source = TRUE</code> for exact numbers.</div>` : "") +
           (p.description ? `<details class="ft-desc"><summary>Description</summary><p>${rich(p.description)}</p></details>` : "") +
-          `<div class="ft-h4" role="heading" aria-level="4">Largest functions</div>` +
-          `<table class="ft-table">${topLoc.map((f) =>
-            `<tr><td>${fnLink(f.name)}</td><td class="ft-num">${f.loc}</td></tr>`).join("")}</table>` +
-          `<div class="ft-h4" role="heading" aria-level="4">Most called</div>` +
-          (topCalled.length ? `<table class="ft-table">${topCalled.map((f) =>
-            `<tr><td>${fnLink(f.name)}</td><td class="ft-num">${arr(f.callers).length}×</td></tr>`).join("")}</table>`
+          h4("Largest functions") + fnTable(topLoc, (f) => f.loc) +
+          h4("Most called") +
+          (topCalled.length ? fnTable(topCalled, (f) => arr(f.callers).length + "×")
             : `<div class="ft-muted">No internal calls.</div>`) +
-          `<div class="ft-h4" role="heading" aria-level="4">Dependencies used</div>` +
+          (topComplex.length ? h4(`Most complex <span class="ft-muted" title="Cyclomatic complexity">cyclomatic</span>`) +
+            fnTable(topComplex, (f) => f.complexity) : "") +
+          (unusedFns.length ? h4(`Unused <span class="ft-muted">${unusedFns.length}</span>`) +
+            `<div class="ft-muted ft-small">Not reachable from exported functions, registered methods, hooks or top-level code. Code called with <code>${esc(p.name)}:::</code> from elsewhere also shows here.</div>` +
+            linkList(unusedFns, (c) => fnLink(c, "ft-link-warn"), "") : "") +
+          h4("Tests") + tests +
+          h4("Dependencies used") +
           (deps.length ? `<table class="ft-table">${deps.map((d) =>
             `<tr><td><a href="#" class="ft-link" data-go="${esc(depId(d.package))}">${esc(d.package)}</a>` +
             `${d.field ? ` <span class="ft-muted">${esc(d.field)}</span>` : ""}</td>` +
             `<td class="ft-num">${plural(arr(d.functions).length, "fn")}</td></tr>`).join("")}</table>`
             : `<div class="ft-muted">No calls into other packages found.</div>`) +
-          (unused.length ? `<div class="ft-muted ft-small">Declared but no calls found: ${unused.map(esc).join(", ")}</div>` : "") +
+          (unusedDeps.length ? `<div class="ft-muted ft-small">Declared but no calls found: ${unusedDeps.map(esc).join(", ")}</div>` : "") +
           `<div class="ft-hint">Click a function in the graph for its details.</div>`
         );
       }
@@ -760,22 +953,71 @@
         } else {
           docHtml = `<div class="ft-h4" role="heading" aria-level="4">Documentation</div><div class="ft-muted">No Rd topic documents this function.</div>`;
         }
+        const k = kindOf(f);
+        const tag = (t, cls, title) => `<span class="ft-tag ${cls || ""}"${title ? ` title="${esc(title)}"` : ""}>${t}</span>`;
+        let kindTag = "";
+        if (k === "s3_method" || k === "s4_method") {
+          kindTag = tag(`${KIND_LABEL[k]}: <code>${esc(f.generic)}</code> for <code>${esc(f.class)}</code>`);
+        } else if (k === "r6_method") {
+          kindTag = tag(`R6 <code>${esc(f.r6_class)}</code> ${esc(f.visibility || "")} method`);
+        } else if (k !== "function") {
+          kindTag = tag(KIND_LABEL[k]);
+        }
+        const madeBy = f.defined_by === "factory" && f.created_by
+          ? tag(`made by <code>${esc(f.created_by)}()</code>`, "", "Created by calling a function that returns a function")
+          : f.defined_by === "assign" ? tag("made by <code>assign()</code>") : "";
+        const testTag = {
+          direct: tag("tested", "ft-tag-ok", "The tests call this function"),
+          indirect: tag("tested indirectly", "ft-tag-ok2", "Reached through functions the tests call"),
+          none: tag("not tested", "ft-tag-warn", "The tests never reach this function")
+        }[f.tested] || "";
+        // signature: methods are called through their generic
+        const callName = k === "r6_method" ? name
+          : (k === "s4_method" || k === "s3_method") && f.generic ? f.generic : name;
+        const sig = `${callName}(${f.args || ""})` +
+          ((k === "s4_method" || k === "s3_method") && f.class ? `  # ${f.class}` : "");
+        const fanIn = f.fan_in ?? arr(f.callers).length, fanOut = f.fan_out ?? arr(f.calls).length;
+        const disp = arr(f.dispatches), dispBy = arr(f.dispatched_by), dispFrom = arr(f.dispatched_from);
+        let dispHtml = "";
+        if (disp.length) {
+          dispHtml += h4(`<span class="ft-dot ft-dot-disp"></span>Dispatches to`) +
+            linkList(disp, (c) => fnLink(c), "");
+        }
+        if (dispBy.length || dispFrom.length) {
+          dispHtml += h4(`<span class="ft-dot ft-dot-disp"></span>Dispatched by`) +
+            `<div class="ft-chips">${dispBy.map((c) => fnLink(c)).join("")}` +
+            dispFrom.map((g) => {
+              const [pp, nn] = g.split("::");
+              return findDep(pp) && arr(findDep(pp).functions).some((x) => x.name === nn)
+                ? extLink(g) : `<span class="ft-chip-plain"><span class="ft-muted">${esc(pp)}::</span>${esc(nn)}</span>`;
+            }).join("") + `</div>`;
+        }
+        let where = "";
+        if (f.file && !isNA(f.file)) {
+          where = `<div class="ft-muted ft-small">R/${esc(f.file)}${f.line && !isNA(f.line) ? ":" + f.line : ""}</div>`;
+        } else if (data.package.source === "installed") {
+          where = `<div class="ft-muted ft-small">Installed copy: no file or line. Use <code>prefer_source = TRUE</code> for exact numbers.</div>`;
+        }
         setPanel(
           `<div class="ft-crumb"><a href="#" data-overview>${esc(state.current)}</a> /</div>` +
           `<div class="ft-h3 ft-fn" role="heading" aria-level="3">${esc(name)}</div>` +
           `<div class="ft-badges">` +
-          (f.exported ? `<span class="ft-tag ft-tag-exp">exported</span>` : `<span class="ft-tag">internal</span>`) +
-          (f.s3 ? `<span class="ft-tag">S3 method</span>` : "") +
-          (arr(f.callers).includes(name) ? `<span class="ft-tag">recursive</span>` : "") +
+          (f.exported ? tag("exported", "ft-tag-exp") : tag("internal")) + kindTag + madeBy +
+          (arr(f.callers).includes(name) ? tag("recursive") : "") +
+          (f.unused === true ? tag("unused", "ft-tag-warn", "Nothing exported, registered or hooked reaches this function") : "") +
+          testTag +
           `</div>` +
-          `<pre class="ft-sig">${esc(name)}(${esc(f.args)})</pre>` +
+          `<pre class="ft-sig">${esc(sig)}</pre>` +
           `<div class="ft-actions">` + (state.scope === fnId(name)
             ? `<button type="button" class="ft-btn" data-scope="">Show whole package</button>`
             : `<button type="button" class="ft-btn" data-scope="${esc(fnId(name))}" title="Or double-click the function">Focus on neighbourhood</button>`) +
           `</div>` +
-          `<div class="ft-stats">${stat("lines of code", f.loc)}${stat("arguments", f.n_args)}` +
-          `${stat("calls", arr(f.calls).length)}${stat("called by", arr(f.callers).length)}</div>` +
-          (f.file ? `<div class="ft-muted ft-small">R/${esc(f.file)}${f.line ? ":" + f.line : ""}</div>` : "") +
+          `<div class="ft-stats">${stat("lines of code", f.loc)}` +
+          (isNA(f.complexity) ? "" : stat("complexity", f.complexity)) +
+          `${stat("fan-in", fanIn)}${stat("fan-out", fanOut)}` +
+          (isNA(f.coverage) ? "" : stat("coverage", f.coverage + "%")) + `</div>` +
+          where +
+          dispHtml +
           `<div class="ft-h4" role="heading" aria-level="4"><span class="ft-dot ft-dot-out"></span>Calls</div>` +
           linkList(arr(f.calls).filter((c) => c !== name), (c) => fnLink(c), "No internal functions.") +
           `<div class="ft-h4" role="heading" aria-level="4"><span class="ft-dot ft-dot-in"></span>Called by</div>` +
@@ -850,6 +1092,8 @@
           layoutSel.value = state.layout;
           state.showDeps = o.show_deps !== false;
           state.scrollZoom = o.scroll_zoom === true;
+          if (o.colour_by in COLOUR_BY) state.colourBy = o.colour_by;
+          state.initialFocus = o.focus ? fnId(arr(o.focus)[0]) : null;
           depsBox.checked = state.showDeps;
           search.placeholder = state.choices.length > Object.keys(state.cache).length
             ? `Search ${state.choices.length.toLocaleString()} packages…` : "Switch package…";

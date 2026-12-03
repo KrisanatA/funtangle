@@ -14,14 +14,8 @@
 #' length(cran_packages())
 #' }
 cran_packages <- function(repos = cran_repos(), refresh = FALSE) {
-  key <- paste0("pkgs:", repos)
-  if (!refresh && !is.null(.ft_cache$misc[[key]])) {
-    return(.ft_cache$misc[[key]])
-  }
-  ap <- utils::available.packages(repos = repos, type = "source")
-  out <- sort(unique(rownames(ap)))
-  .ft_cache$misc[[key]] <- out
-  out
+  if (refresh) .ft_cache$misc[[paste0("ap:", repos)]] <- NULL
+  sort(unique(rownames(repo_index(repos))))
 }
 
 #' @rdname cran_packages
@@ -43,31 +37,4 @@ cran_repos <- function() {
   }
   r <- getOption("repos")[["CRAN"]]
   if (is.null(r) || is.na(r) || r == "@CRAN@") "https://cloud.r-project.org" else r
-}
-
-fetch_cran_source <- function(package, repos) {
-  cache_dir <- getOption("funtangle.cache_dir", file.path(tempdir(), "funtangle"))
-  dest <- file.path(cache_dir, "src")
-  pkg_dir <- file.path(dest, package)
-  if (file.exists(file.path(pkg_dir, "DESCRIPTION"))) {
-    return(pkg_dir)
-  }
-  dir.create(dest, recursive = TRUE, showWarnings = FALSE)
-  if (!package %in% cran_packages(repos)) {
-    stop(sprintf("Package '%s' is not available from %s.", package, repos), call. = FALSE)
-  }
-  ap <- utils::available.packages(repos = repos, type = "source")
-  res <- utils::download.packages(package,
-    destdir = dest, available = ap, repos = repos, type = "source", quiet = TRUE
-  )
-  if (!NROW(res)) {
-    stop(sprintf("Could not download '%s' from %s.", package, repos), call. = FALSE)
-  }
-  tarball <- res[1, 2]
-  utils::untar(tarball, exdir = dest)
-  unlink(tarball)
-  if (!file.exists(file.path(pkg_dir, "DESCRIPTION"))) {
-    stop(sprintf("Unpacking '%s' failed.", package), call. = FALSE)
-  }
-  pkg_dir
 }

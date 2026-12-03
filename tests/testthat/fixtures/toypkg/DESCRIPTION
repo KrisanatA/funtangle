@@ -3,4 +3,5 @@ Title: A Toy Package
 Version: 0.0.1
 Description: Fixture for funtangle tests.
 License: MIT
-Imports: stats, tools
+Imports: stats, tools, methods, R6
+Suggests: testthat

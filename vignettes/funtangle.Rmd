@@ -18,9 +18,11 @@ library(funtangle)
 
 funtangle draws the *function call graph* of an R package. Every box is a
 function, and every arrow means "this function calls that one". Click any
-function to see its documentation, arguments, lines of code, callers, callees
-and source code. The grey boxes are other packages, and each holds only the
-functions the package actually uses from it.
+function to see its documentation, signature, callers, callees, source code
+and a few measures: lines of code, cyclomatic complexity, fan-in and fan-out,
+whether anything reaches it, and whether the tests use it. The grey boxes are
+other packages, and each holds only the functions the package actually uses
+from it.
 
 ## Live demo
 
@@ -50,6 +52,10 @@ Things to try:
   grey box to see which functions are used and by whom.
 * **Change the layout** or untick *Dependencies* and see how the picture
   changes.
+* **Colour by** complexity, tests or unused functions, using the menu in the
+  toolbar. The legend under the graph explains the colours. A measure the
+  package has no data for is greyed out in the menu: coverage, for example,
+  needs results from covr (see [Tests and coverage](#tests-and-coverage)).
 * **Zoom** with the buttons in the top-right corner of the graph, with
   Ctrl + scroll (⌘ + scroll on a Mac), or by pinching on a trackpad. Plain
   scrolling moves the page past the widget. Drag the background to pan. If a
@@ -62,10 +68,122 @@ How to read the boxes:
 |---|---|
 | filled blue | exported function (part of the package's public API) |
 | white with blue border | internal helper |
-| dashed border | S3 method, registered in the NAMESPACE |
+| thick border | S3 or S4 generic |
+| dashed border | S3 or S4 method |
+| cut corners | S4 generic or method, named `generic,Class` |
+| barrel shape | R6 method, named `Class$method` |
+| dotted teal arrow | dispatch: from a generic to one of its methods |
 | double border | recursive: the function calls itself |
 | grey, inside a grey box | a function from a dependency |
 | taller box | more lines of code |
+
+## A guided tour
+
+funtangle comes with the source of a small example package, *shapes*. It
+was written to contain one of everything funtangle looks for, so it is a good
+place to learn what each part of the widget means. `funtangle_example()`
+returns its path:
+
+```{r shapes-data}
+shapes <- funtangle_data("shapes", path = funtangle_example())
+shapes
+```
+
+### Generics, methods and classes
+
+::: wide
+```{r shapes-demo}
+funtangle(shapes, focus = "area", height = "720px")
+```
+:::
+
+The widget opens with `area()` selected (the `focus` argument). Things to
+look at:
+
+* **S3 dispatch.** `area()` calls `UseMethod("area")`, so it is a generic and
+  has a thick border. The dotted teal arrows lead to its methods, which have
+  dashed borders. `area.circle` and `area.rectangle` are registered in the
+  NAMESPACE. `area.default` isn't, and funtangle finds it by its name.
+  Without these arrows the methods would have no callers and would look
+  unused.
+* **Methods for other packages' generics.** Nothing in shapes calls
+  `format.shape` or `print.shape`: R calls them when a shape is formatted or
+  printed. Click one and the panel says it is dispatched by `base::format` or
+  `base::print`. They are not flagged as unused.
+* **S4.** `corners` (cut corners) is a generic made by `setGeneric()`, linked
+  to its method `corners,Polygon`. `show,Polygon` and `validity,Polygon` are
+  methods for generics from the methods package.
+* **R6.** The `Canvas$...` and `GridCanvas$...` functions are methods of two
+  R6 classes. `GridCanvas$add` calls `super$add()`, which funtangle resolves
+  to `Canvas$add` because `GridCanvas` inherits from `Canvas`. It also calls
+  `private$snap()`, which resolves to `GridCanvas$snap`.
+* **Factories.** `double_size` and `half_size` are never written as
+  `function()`. They are made by calling `scaler(2)` and `scaler(0.5)`, so
+  their panel says *made by `scaler()`*, and an arrow shows that they depend
+  on it. `circle_areas` is made by `Vectorize()`.
+
+### Complexity, dead code and tests
+
+The measures are columns of `as.data.frame()`:
+
+```{r shapes-table}
+df <- as.data.frame(shapes)
+df <- df[order(-df$complexity, -df$fan_in), ]
+head(df[, c("name", "complexity", "fan_in", "fan_out", "unused", "tested")], 8)
+```
+
+* `classify()` has the highest **complexity**: nested `if`s and a `switch()`
+  with three branches. No test reaches it.
+* `new_shape()` and `area()` have the highest **fan-in**. `circle()`,
+  `rectangle()`, `scaler()` and `GridCanvas$snap` all build shapes with
+  `new_shape()`, and four functions ask for an `area()`.
+* Two functions are **unused**. Nothing exported, registered or hooked
+  reaches them:
+
+```{r shapes-unused}
+df$name[df$unused]
+```
+
+* The tests call `circle()`, `square()`, `rectangle()`, `area()` and
+  `Canvas$new()`, so those are **tested** directly. What they call is
+  **tested indirectly**.
+
+### Coverage
+
+funtangle reads the tests but never runs them. So *tested indirectly* means
+the tests *could* reach a function, not that they ran it. To see what
+actually ran, pass coverage results from [covr](https://covr.r-lib.org).
+`funtangle_example("coverage")` holds what covr measured for the shapes
+tests. It is saved with funtangle so that this vignette doesn't have to run
+them. For your own package you would use `covr::package_coverage()`.
+
+```{r shapes-coverage}
+cov <- funtangle_example("coverage")
+head(cov)
+shapes_cov <- funtangle_data("shapes", path = funtangle_example(), coverage = cov)
+```
+
+::: wide
+```{r shapes-coverage-demo}
+funtangle(shapes_cov, colour_by = "coverage", height = "720px")
+```
+:::
+
+The coverage view shows where static reachability and real coverage
+disagree:
+
+* `area.default` is *tested indirectly*, because the tests call `area()`, but
+  its coverage is 0%. No test passes `area()` something that isn't a circle or
+  a rectangle.
+* `Canvas$check` is 50% covered. The tests only add real shapes, so its
+  `stop()` never runs.
+* `GridCanvas$add` is 0%, while `Canvas$add` is 100%. covr calls both of them
+  just `add`; funtangle tells them apart by file and line.
+* `double_size`, `half_size` and `validity,Polygon` show *no data*: covr has
+  no rows for them.
+
+Switch the *Colour* menu between *tests*, *coverage*, *complexity* and
+*unused* to compare the views.
 
 ## Using funtangle
 
@@ -87,6 +205,9 @@ Useful arguments:
   layout that stays fast on big graphs. The widget's *Layout* menu changes it
   at any time.
 * `show_deps = FALSE`: start without the grey dependency boxes.
+* `colour_by`: start coloured by `"complexity"`, `"tests"`, `"unused"` or
+  `"coverage"` instead of by type.
+* `focus`: the name of a function to select when the widget loads.
 * `scroll_zoom = TRUE`: zoom with the plain mouse wheel. Leave it off in
   documents, where the wheel should scroll the page; `funtangle_app()` turns it
   on because the widget fills the window there.
@@ -144,6 +265,10 @@ server <- function(input, output, session) {
 shinyApp(ui, server)
 ```
 
+In Shiny the search box also takes anything `funtangle_data()` understands
+(see [Finding the code](#finding-the-code)). Type `r-lib/cli`, `glue@1.6.0` or
+`bioc::Biobase`, then press Enter or pick *Analyse ...* at the top of the list.
+
 You can also start a ready-made app with one line:
 
 ```{r, eval = FALSE}
@@ -157,7 +282,7 @@ react:
 |---|---|
 | `input$web_package` | name of the package being shown |
 | `input$web_function` | the function last clicked: `list(package, name, external)` |
-| `input$web_request` | a package the user picked that is not loaded yet |
+| `input$web_request` | a package (or spec) the user picked that is not loaded yet |
 
 To push a package to the widget from your own code, such as from a
 `selectInput()` elsewhere on the page, use a proxy:
@@ -183,19 +308,28 @@ d
 ```
 
 `as.data.frame()` gives one row per function, which is handy for finding the
-largest or most-connected functions:
+largest, most complex or most-connected functions:
 
 ```{r}
 df <- as.data.frame(d)
-head(df[order(-df$loc), c("name", "exported", "loc", "n_calls", "n_callers")])
+head(df[order(-df$complexity), c("name", "kind", "exported", "loc", "complexity", "fan_in", "fan_out")])
 ```
 
 Each function's record holds everything the details panel shows:
 
 ```{r}
 f <- d$functions$splineDesign
-str(f[c("name", "exported", "loc", "args", "calls", "callers", "external", "topic")])
+str(f[c("name", "kind", "exported", "loc", "complexity", "args", "calls", "callers",
+        "external", "fan_in", "fan_out", "unused", "topic")])
 d$docs[[f$topic]]$title
+```
+
+S3 methods record their generic and class, and where they are dispatched
+from:
+
+```{r}
+m <- d$functions$predict.bSpline
+str(m[c("kind", "generic", "class", "dispatched_from")])
 ```
 
 `d$deps` lists, for each dependency, the functions used from it and which of
@@ -214,22 +348,47 @@ the JavaScript half draws it.
 
 ### 1. Finding the code
 
-`funtangle_data()` first decides where to read the package from (the
-`source` argument):
+`funtangle_data()` first decides where to read the package from. The
+`package` argument takes a plain name or a
+[pak](https://pak.r-lib.org)-style spec:
 
-| `source` | Reads | Good for |
-|---|---|---|
-| `"installed"` | the functions in the installed namespace | speed; anything you have installed |
-| `"cran"` | the source tarball, downloaded from CRAN and unpacked | packages you don't have installed; exact file names, line numbers and line counts |
-| `"path"` | a source directory on disk, `path = "."` | the package you are writing |
-| `"auto"` *(default)* | `"path"` if `path` is given, otherwise the installed copy, otherwise CRAN | |
+| `package` | Reads |
+|---|---|
+| `"glue"` | the installed copy, otherwise the current release on CRAN |
+| `"glue@1.6.0"`, `"cran::glue@1.6.0"` | that version from CRAN; older versions come from CRAN's archive |
+| `"bioc::Biobase"` | Bioconductor (the release set by `bioc_repos()`) |
+| `"universe::r-lib/cli"` | an [r-universe](https://r-universe.dev) (owner/package) |
+| `"r-lib/cli"`, `"github::r-lib/cli@v3.6.0"`, `"owner/repo/subdir@ref"` | GitHub, at a branch, tag or commit |
 
-From source files, funtangle collects every top-level
-`name <- function(...)` assignment (also with `=`, `<<-`, and chains like
-`a <- b <- function()`). It keeps where each one starts and its exact text.
+You can also force a source with `source = "installed"`, `"cran"`,
+`"bioc"`, `"universe"`, `"github"` or `"path"` (a directory on disk, such as
+`path = "."` for the package you are writing). Downloads are unpacked once
+into a cache folder and re-used.
+
 Installed packages usually don't keep their source, so their code is
-recovered by deparsing. Line counts are then a close approximation rather
-than exact.
+recovered by deparsing. Line counts are then a close approximation, and there
+are no file names or line numbers. `prefer_source = TRUE` analyses the source
+of the *same version* instead, fetched from wherever it was installed from
+(CRAN, Bioconductor, an r-universe, or the GitHub commit recorded by
+remotes/pak). It falls back to the installed copy when there is no source to
+fetch, as for base packages, which are part of R.
+
+From source files, funtangle collects:
+
+* top-level `name <- function(...)` assignments (also with `=`, `<<-`, chains
+  like `a <- b <- function()`, and `assign("name", function() ...)`)
+* functions made by **factories**: `name <- factory(...)`, where `factory` is
+  one of the package's own functions that returns a function, a well-known
+  one such as `Vectorize()`, `memoise::memoise()` or `purrr::partial()`, or
+  any call given a function literal
+* **S4** generics and methods from `setGeneric()`, `setMethod()`,
+  `setReplaceMethod()` and `setValidity()`, named `generic,Class`
+* **R6** methods from `R6Class()` (public, private and active), named
+  `Class$method`, with the class each one inherits from
+
+It keeps where each one starts and its exact text. For installed packages the
+same kinds are found by inspecting the namespace: S4 method tables and R6
+generator objects.
 
 **Code is parsed, never run.** That is what makes it safe to point
 funtangle at any package on CRAN without installing it.
@@ -244,12 +403,25 @@ Each function's body is walked as an R syntax tree, and funtangle records:
   `do.call("helper", args)`, because a bare symbol that names one of the
   package's own functions counts as a call
 
+* R6 member calls: `self$add()`, `private$reset()`, `super$add()` and
+  `Counter$new()` (which calls `Counter$initialize`), resolved through the
+  class and its parents
+* `UseMethod()` calls and run-time S3 registration such as
+  `s3_register("vctrs::vec_cast", "my_class")` in `.onLoad()`
+
 and skips what only *looks* like a call:
 
 * anything inside a formula (`y ~ log(x)`), `quote()` or `bquote()`
 * the right-hand side of `x$name` and `x@name`
-* function arguments and local variables that happen to share a name with a
-  function
+* names that are **shadowed** where the call happens. The walker follows the
+  order code runs in, so a function argument hides a package function
+  everywhere in the body, but a local `helper <- function(...)` hides
+  `helper()` only *after* that line. A local that is not a function, such as
+  `n <- 1`, never hides `n()`, because R skips non-functions when it looks up
+  a name in call position.
+
+At the same time it counts **decision points** for cyclomatic complexity
+(see [Measures](#measures)).
 
 You can watch it work on a single function with the internal helper:
 
@@ -260,6 +432,7 @@ fun <- quote(function(x, n = 2) {
   stats::median(y)          # qualified call
   model <- y ~ not_a_call(x)  # inside a formula: ignored
   x$also_not_a_call         # after `$`: ignored
+  if (n > 1) helper(n)      # one decision: complexity 2
 })
 str(funtangle:::find_references(fun[[2]], fun[[3]]))
 ```
@@ -273,7 +446,9 @@ code runs:
 1. the package's **own functions**
 2. functions brought in by **`importFrom()`** in the NAMESPACE
 3. exports of packages brought in whole by **`import()`**, or listed in
-   **`Depends`**
+   **`Depends`**. If such a package isn't installed, funtangle downloads its
+   source from CRAN and reads its NAMESPACE to learn what it exports (turn
+   this off with `fetch_deps = FALSE`).
 4. base R and the default packages (`stats`, `utils`, `methods`, ...), but
    only if the package declares them or you set `include_base = TRUE`
 
@@ -292,18 +467,74 @@ funtangle(funtangle_data("splines", include_base = TRUE), height = "700px")
 ```
 :::
 
-### 4. Collecting metadata
+### 4. Linking dispatch
+
+Methods are never called by name, so on calls alone they look unused.
+funtangle adds a **dispatch** link (the dotted teal arrows) from each generic
+to its methods:
+
+* **S3**: a function that calls `UseMethod("area")` is a generic. Its methods
+  are those registered with `S3method()` in the NAMESPACE or at run time with
+  `s3_register()`/`registerS3method()`, plus functions named `area.<class>`.
+  Methods for generics from elsewhere, such as `print.toy`, record where they
+  are dispatched from (`base::print`).
+* **S4**: each `setMethod("describe", ...)` is linked to the package's own
+  `setGeneric("describe")`, or records the generic's package, such as
+  `methods::show`.
+
+Dispatch counts towards a method's fan-in and towards whether it is reached.
+
+### 5. Measures
+
+* **Cyclomatic complexity** (McCabe) is 1 plus the number of decision points:
+  each `if`, `for`, `while`, `repeat`, `&&` and `||`, and each extra branch of
+  `switch()`. Above 10 is usually worth a second look.
+* **Fan-in** counts the package's own functions that call (or dispatch to) a
+  function; **fan-out** counts the distinct functions it calls, its own and
+  other packages'. Calls to itself don't count.
+* **Unused** functions are those nothing reaches. funtangle starts from the
+  exported functions, `.onLoad()` and other hooks, methods registered for
+  generics elsewhere, functions called from top-level code and exported R6
+  classes, and follows calls, dispatch and R6 class use from there. Anything
+  left over is flagged. Functions other packages call with `pkg:::fun` are
+  flagged too, since nothing inside the package reaches them.
+
+### Tests and coverage
+
+With `tests = TRUE` (the default) funtangle reads the files in `tests/` and
+`inst/tinytest/` the same way it reads package code, *without running them*.
+A function the tests call is **tested**; one reached only through those
+functions is **tested indirectly**; anything else is **not reached**.
+Installed packages rarely ship their tests, so use a source copy (or
+`prefer_source = TRUE`) for this.
+
+For real line coverage, run [covr](https://covr.r-lib.org) yourself and pass
+the result. funtangle never runs a package's tests itself:
+
+```{r, eval = FALSE}
+cov <- covr::package_coverage(".")
+funtangle(funtangle_data("mypkg", path = ".", coverage = cov), colour_by = "coverage")
+```
+
+Each function then gets the percentage of its expressions the tests ran, and
+*Colour: coverage* becomes available in the widget. covr's own function names
+don't always match funtangle's: it calls R6 methods just `add`, whatever the
+class, and S4 methods `generic,Class-method`. So each covr row is matched to
+the function whose lines contain it, and only rows that can't be placed that
+way are matched by name.
+
+### 6. Collecting metadata
 
 * **Documentation** is read from the package's Rd files (installed help, or
   `man/*.Rd` in source) with `tools::Rd_db()`. Each function is linked to the
   topic that lists it as an `\alias`. The title, description, arguments and
   return value are converted to plain text, with inline code kept as code.
 * **Lines of code** count non-blank lines that are not just a comment.
-* **Exported** status and **S3 methods** come from the NAMESPACE file.
+* **Exported** status comes from the NAMESPACE file.
 * **Dependencies** and which field declares them (`Imports`, `Depends`,
   `Suggests`, ...) come from DESCRIPTION.
 
-### 5. Drawing it
+### 7. Drawing it
 
 `funtangle()` packs one or more of these lists into an
 [htmlwidget](https://www.htmlwidgets.org). In the browser,
@@ -319,20 +550,28 @@ this:
 1. The user picks a package in the search box.
 2. The widget sets `input$<id>_request` and shows a loading notice.
 3. `funtangle_observe()` sees the request and calls `funtangle_data()`, which
-   downloads the package from CRAN if it isn't installed.
+   downloads the package if it isn't installed.
 4. The result is sent back with `session$sendCustomMessage()`. The widget
    caches it and draws it, or shows the error if the analysis failed.
 
 ## Limits
 
-* Functions **created programmatically** are not found: R6 class methods,
-  `setMethod()` bodies, and functions built by factories or in loops. Only
-  top-level `name <- function()` definitions count.
-* For packages imported whole with `import(pkg)`, funtangle needs `pkg`
-  installed to know which names it exports. Without it, those calls are
-  missed unless they are written `pkg::fun`.
-* A function that is only ever called through a **string built at run time**,
-  or through method dispatch, has no visible caller.
+Static analysis sees what is written, not what happens when code runs:
+
+* Functions made **in loops** or with names built at run time
+  (`assign(paste0("f", i), ...)`) are not found, and neither are R5
+  reference classes (`setRefClass()`) or proto-style objects.
+* A function called only through a **string built at run time**, or stored
+  in a list and called as `handlers[[type]](x)`, has no visible caller and
+  may be flagged as unused.
+* R6 calls are resolved through `self`, `private`, `super` and the generator
+  name. An R6 object stored in a variable and called later
+  (`obj <- Counter$new(); obj$add()`) links to `initialize` but not to `add`.
+* Shadowing follows code order, but not branches: a local function defined
+  inside one branch of an `if` hides the package function after that point
+  on both paths.
+* *Tested* only means the tests refer to a function (or reach it through
+  calls). Pass covr results for coverage of what actually ran.
 * Very large packages (thousands of functions) take a few seconds to lay out.
   Use *Find function* and double-click to work one neighbourhood at a time.
 
@@ -340,8 +579,11 @@ this:
 
 ```{r, eval = FALSE}
 options(
-  funtangle.repos = "https://cloud.r-project.org", # where to search and download
-  funtangle.cache_dir = "~/.cache/funtangle"       # where CRAN sources are unpacked
+  funtangle.repos = "https://cloud.r-project.org", # CRAN: search, downloads and fetch_deps
+  funtangle.bioc_repos = "https://bioconductor.org/packages/3.20/bioc", # a fixed Bioconductor release
+  funtangle.cache_dir = "~/.cache/funtangle",      # where downloaded sources are unpacked
+  funtangle.prefer_source = TRUE,                   # default for prefer_source
+  funtangle.fetch_deps = FALSE                      # never download dependencies
 )
 ```
 

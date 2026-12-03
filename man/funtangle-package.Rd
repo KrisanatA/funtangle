@@ -16,11 +16,11 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: First Last \email{first.last@example.com}
+\strong{Maintainer}: Janith Wanniarachchi \email{janithcwanni@gmail.com}
 
 Authors:
 \itemize{
-  \item First Last \email{first.last@example.com}
+  \item Janith Wanniarachchi \email{janithcwanni@gmail.com}
 }
 
 }
