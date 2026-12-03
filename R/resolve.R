@@ -165,13 +165,25 @@ make_resolver <- function(defs, package, ns_info, desc, include_base,
     NULL
   }
 
+  # Returns list(internal = names, internal_n = call sites per internal name,
+  # external = list of list(package, name, n), r6_refs = classes used).
   resolve <- function(refs, r6_class = NA_character_) {
     internal <- character()
+    internal_n <- integer()
     external <- list()
     r6_refs <- intersect(refs$symbols, generators)
-    add_ext <- function(p, nm) {
+    # occurrences of a name in the code (1 when the walker did not count)
+    n_of <- function(what, nm) {
+      n <- refs$counts[[what]][nm]
+      if (is.null(n) || is.na(n)) 1L else as.integer(n)
+    }
+    add_int <- function(nm, n) {
+      internal <<- c(internal, nm)
+      internal_n[nm] <<- (if (is.na(internal_n[nm])) 0L else internal_n[nm]) + n
+    }
+    add_ext <- function(p, nm, n) {
       if (p == package) {
-        if (nm %in% names(defs)) internal <<- c(internal, nm)
+        if (nm %in% names(defs)) add_int(nm, n)
         return(invisible())
       }
       if (!include_base && p %in% default_pkgs && !(p %in% declared$package)) {
@@ -180,24 +192,26 @@ make_resolver <- function(defs, package, ns_info, desc, include_base,
       if (!include_base && p == "base") {
         return(invisible())
       }
-      external[[paste0(p, "::", nm)]] <<- list(package = p, name = nm)
+      key <- paste0(p, "::", nm)
+      prev <- external[[key]]$n %||% 0L
+      external[[key]] <<- list(package = p, name = nm, n = prev + n)
     }
     for (nm in refs$calls) {
       p <- lookup(nm)
-      if (!is.null(p)) add_ext(p, nm)
+      if (!is.null(p)) add_ext(p, nm, n_of("calls", nm))
     }
     # bare symbols count when they name one of our own functions
     # (lapply(x, helper)) or an explicitly imported one
     for (nm in refs$symbols) {
       if (nm %in% own) {
-        internal <- c(internal, nm)
+        add_int(nm, n_of("symbols", nm))
       } else if (!is.null(ns_info$import_from[[nm]])) {
-        add_ext(ns_info$import_from[[nm]], nm)
+        add_ext(ns_info$import_from[[nm]], nm, n_of("symbols", nm))
       }
     }
     for (q in refs$qualified) {
       parts <- strsplit(q, "::", fixed = TRUE)[[1]]
-      add_ext(parts[1], parts[2])
+      add_ext(parts[1], parts[2], n_of("qualified", q))
     }
     # R6: self$m(), private$m(), super$m() and Gen$new()
     for (m in refs$members) {
@@ -214,11 +228,12 @@ make_resolver <- function(defs, package, ns_info, desc, include_base,
           hit <- r6_method(obj, if (member == "new") "initialize" else member)
         }
       }
-      if (!is.null(hit)) internal <- c(internal, hit)
+      if (!is.null(hit)) add_int(hit, n_of("members", m))
     }
+    internal <- unique(internal)
     list(
-      internal = unique(internal), external = unname(external),
-      r6_refs = unique(r6_refs)
+      internal = internal, internal_n = internal_n[internal],
+      external = unname(external), r6_refs = unique(r6_refs)
     )
   }
 

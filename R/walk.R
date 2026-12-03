@@ -214,8 +214,24 @@ find_references <- function(formals, body) {
     members = unique(env$members),
     usemethod = unique(env$usemethod),
     s3_register = unique(env$s3_register),
-    complexity = env$complexity
+    complexity = env$complexity,
+    # how many times each name occurs: the number of call sites
+    counts = list(
+      calls = tally(env$calls),
+      symbols = tally(env$symbols),
+      qualified = tally(env$qualified),
+      members = tally(env$members)
+    )
   )
+}
+
+# Named integer vector: how often each value occurs.
+tally <- function(x) {
+  if (!length(x)) {
+    return(integer())
+  }
+  t <- table(x)
+  structure(as.integer(t), names = names(t))
 }
 
 # Functions whose first argument names another function as a string.

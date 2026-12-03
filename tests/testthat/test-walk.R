@@ -9,7 +9,7 @@ test_that("syntax such as `{`, `<-` and `if` is not reported as a call", {
   expect_setequal(refs$calls, c("helper", "%||%"))
   expect_named(refs, c(
     "calls", "symbols", "qualified", "members", "usemethod", "s3_register",
-    "complexity"
+    "complexity", "counts"
   ), ignore.order = TRUE)
 })
 
@@ -90,4 +90,20 @@ test_that("functions returning functions are recognised as factories", {
   })))
   expect_true(returns_function(quote(if (a) function() 1 else function() 2)))
   expect_false(returns_function(quote(x + 1)))
+})
+
+test_that("call sites are counted, not just recorded", {
+  refs <- find_references(NULL, quote({
+    a <- clean(x$a)
+    b <- clean(x$b)
+    lapply(y, clean)
+    validate(pkg::f(a), pkg::f(b))
+    self$add(1)
+    self$add(2)
+  }))
+  expect_equal(refs$counts$calls[["clean"]], 2L)
+  expect_equal(refs$counts$calls[["validate"]], 1L)
+  expect_equal(refs$counts$symbols[["clean"]], 1L)
+  expect_equal(refs$counts$qualified[["pkg::f"]], 2L)
+  expect_equal(refs$counts$members[["self:add"]], 2L)
 })

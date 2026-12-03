@@ -218,8 +218,10 @@ funtangle_data <- function(package,
       topic = topic,
       code = if (include_code) paste(d$code, collapse = "\n") else NA_character_,
       calls = calls[[nm]], # self-calls kept: recursion
+      calls_n = as.integer(res[[nm]]$internal_n[calls[[nm]]]), # call sites, matching `calls`
       callers = callers[[nm]],
       external = external,
+      external_n = vapply(res[[nm]]$external, function(e) as.integer(e$n), 0L),
       dispatches = sort(dp$dispatches),
       dispatched_by = dp$dispatched_by,
       dispatched_from = dp$dispatched_from,

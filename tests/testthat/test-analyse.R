@@ -227,3 +227,12 @@ test_that("text that is not valid UTF-8 is repaired, not fatal", {
   expect_true(validUTF8(clean_utf8(bad)))
   expect_equal(clean_utf8("ok"), "ok")
 })
+
+test_that("call sites per callee are kept alongside the calls", {
+  f <- toy()$functions
+  for (fn in f) {
+    expect_length(fn$calls_n, length(fn$calls))
+    expect_true(all(fn$calls_n >= 1L))
+    expect_length(fn$external_n, length(fn$external))
+  }
+})
