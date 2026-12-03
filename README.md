@@ -7,6 +7,12 @@ code, cyclomatic complexity, fan-in/fan-out, whether anything reaches it, and
 whether the tests use it. The packages it depends on appear as grey boxes
 holding only the functions it actually uses from them.
 
+The analysis is a tidy network: `funtangle_graph()` returns a
+[tidygraph](https://tidygraph.data-imaginist.com) `tbl_graph` with one node
+per function (its metadata as columns) and one edge per call (weighted by the
+number of call sites), and `funtangle_files()` collapses it to the R scripts
+the functions live in, with the calls between files as edges.
+
 It reads packages from CRAN (including archived versions), GitHub,
 Bioconductor, r-universe, a local folder or your library. It works in
 **Quarto / R Markdown** pages and in **Shiny**, where the search box covers all
@@ -40,7 +46,10 @@ funtangle("glue@1.6.0")             # an archived CRAN release
 funtangle_app("dplyr")              # Shiny app that searches all of CRAN
 
 # the bundled example package, opened on one function
-funtangle(funtangle_data("shapes", path = funtangle_example()), focus = "area")
+funtangle(funtangle_graph("shapes", path = funtangle_example()), focus = "area")
+
+# the same package, file by file
+funtangle(funtangle_graph("shapes", path = funtangle_example()), view = "files")
 ```
 
 In the widget:
@@ -62,6 +71,9 @@ In the widget:
 * **Colour**: colour functions by type (default), cyclomatic complexity,
   tests, unused, or coverage (when you pass covr results). The legend under
   the graph explains the colours.
+* **View**: *functions*, or *files*: one box per R script, with lines between
+  scripts as thick as the number of call sites. Click a file for its
+  functions and the files it calls into and is called from.
 * **Dependencies** / **Hide unconnected**: toggle the grey dependency boxes
   and functions with no calls.
 
@@ -79,29 +91,29 @@ function, dead code and tests. It also ships the coverage covr measured for
 those tests, so you can see every view without running anything:
 
 ```r
-shapes <- funtangle_data("shapes",
+library(tidygraph)
+
+shapes <- funtangle_graph("shapes",
   path = funtangle_example(),
   coverage = funtangle_example("coverage")
 )
-shapes
-#> <funtangle_data> shapes 0.1.0 (local source)
-#>   35 functions (18 exported), 102 lines of code, 22 internal calls
-#>   2 S3 generics, 7 S3 methods, 1 S4 generic, 3 S4 methods, 7 R6 methods
-#>   2 unused, 15 of 35 tested, 33.9% line coverage, mean complexity 1.3
-#>   uses: methods (1), stats (1), tools (1)
 
-df <- as.data.frame(shapes)
-df[df$name %in% c("Canvas$add", "GridCanvas$add", "area", "area.default",
-                  "classify", "area_from_radius", "double_size"),
-   c("name", "kind", "complexity", "fan_in", "unused", "tested", "coverage")]
-#>              name       kind complexity fan_in unused   tested coverage
-#>        Canvas$add  r6_method          1      1  FALSE indirect      100
-#>    GridCanvas$add  r6_method          1      0  FALSE     none        0
-#>              area s3_generic          1      4  FALSE   direct      100
-#>      area.default  s3_method          1      1  FALSE indirect        0
-#>          classify   function          9      1  FALSE     none        0
-#>  area_from_radius   function          1      1   TRUE     none        0
-#>       double_size   function          1      0  FALSE     none       NA
+shapes |>
+  mutate(fan_in = centrality_degree(mode = "in", loops = FALSE)) |>
+  filter(name %in% c("Canvas$add", "GridCanvas$add", "area", "area.default",
+                     "classify", "area_from_radius", "double_size")) |>
+  as_tibble() |>
+  dplyr::select(name, kind, complexity, fan_in, unused, tested, coverage)
+#> # A tibble: 7 × 7
+#>   name             kind       complexity fan_in unused tested   coverage
+#>   <chr>            <chr>           <int>  <dbl> <lgl>  <chr>       <dbl>
+#> 1 Canvas$add       r6_method           1      1 FALSE  indirect      100
+#> 2 GridCanvas$add   r6_method           1      0 FALSE  none            0
+#> 3 area             s3_generic          1      4 FALSE  direct        100
+#> 4 area.default     s3_method           1      1 FALSE  indirect        0
+#> 5 classify         function            9      1 FALSE  none            0
+#> 6 area_from_radius function            1      1 TRUE   none            0
+#> 7 double_size      function            1      0 FALSE  none           NA
 
 funtangle(shapes, colour_by = "coverage")
 ```
@@ -124,20 +136,86 @@ What this shows:
 * `double_size()` is made by a factory (`scaler(2)`), so it has no lines of
   its own for covr to measure.
 
-## How packages are analysed
+## The network
 
-`funtangle_data()` builds the data and can be used on its own:
+`funtangle_graph()` builds the network and can be used on its own. It is a
+tidygraph `tbl_graph`, so dplyr verbs, tidygraph's algorithms and ggraph all
+work on it:
 
 ```r
-d <- funtangle_data("glue")
-d
-#> <funtangle_data> glue 1.8.1 (installed)
-#>   51 functions (16 exported), 546 lines of code, 49 internal calls
-#>   1 S3 generic, 16 S3 methods
-#>   mean complexity 2.6
-#>   uses: crayon (1), DBI (3), knitr (3), rlang (4)
-as.data.frame(d)    # one row per function: kind, loc, complexity, fan_in, fan_out, unused, tested, ...
+g <- funtangle_graph("shapes", path = funtangle_example())
+g
+#> # funtangle function graph: shapes 0.1.0 (local source)
+#> # A tbl_graph: 38 nodes and 31 edges
+#> #
+#> # A rooted forest with 7 trees
+#> #
+#> # Node Data: 38 × 23 (active)
+#>   name            package internal kind  exported file   line   loc n_args args 
+#>   <chr>           <chr>   <lgl>    <chr> <lgl>    <chr> <int> <int>  <int> <chr>
+#> 1 Canvas$initial… shapes  TRUE     r6_m… TRUE     canv…     6     3      0 ""   
+#> 2 Canvas$add      shapes  TRUE     r6_m… TRUE     canv…     9     5      1 "sha…
+#> 3 Canvas$total_a… shapes  TRUE     r6_m… TRUE     canv…    14     3      0 ""   
+#> # ℹ 35 more rows
+#> # ℹ 13 more variables: complexity <int>, unused <lgl>, tested <chr>,
+#> #   coverage <dbl>, generic <chr>, class <chr>, dispatched_from <chr>,
+#> #   r6_class <chr>, visibility <chr>, defined_by <chr>, created_by <chr>,
+#> #   topic <chr>, code <chr>
+#> #
+#> # Edge Data: 31 × 4
+#>    from    to type  weight
+#>   <int> <int> <chr>  <int>
+#> 1     1     4 call       1
+#> 2     2     5 call       1
+#> 3     3    30 call       1
+#> # ℹ 28 more rows
+
+g |> filter(exported)                                            # nodes are functions
+g |> mutate(called = centrality_degree(mode = "in", weights = weight))
+g |> activate(edges) |> filter(type == "call", weight > 1)       # edges are calls
 ```
+
+* **Nodes**: one row per function. `name` is unique (`fun`, `Class$method`,
+  `generic,Class`, or `pkg::fun` for a dependency's function, which has
+  `internal = FALSE`). Everything about one function is a column: `kind`,
+  `exported`, `file`, `line`, `loc`, `n_args`, `args`, `complexity`,
+  `unused`, `tested`, `coverage`, `topic`, `code`, ...
+* **Edges**: one row per caller and callee. `type` is `"call"`, `"dispatch"`
+  (generic to method) or `"external"` (into another package), and `weight` is
+  the number of call sites.
+* Anything that follows from the network, such as fan-in and fan-out
+  (in- and out-degree), is left to tidygraph.
+* Package-level information is a graph attribute:
+  `igraph::graph_attr(g, "funtangle_package")`.
+
+`funtangle_files()` collapses it to the R scripts:
+
+```r
+funtangle_files(g)
+#> # funtangle file graph: shapes 0.1.0 (local source)
+#> # A tbl_graph: 4 nodes and 2 edges
+#> #
+#> # A rooted forest with 2 trees
+#> #
+#> # Node Data: 4 × 7 (active)
+#>   name      internal n_functions n_exported   loc mean_complexity max_complexity
+#>   <chr>     <lgl>          <int>      <int> <int>           <dbl>          <int>
+#> 1 canvas.R  TRUE               7          4    22             1.1              2
+#> 2 factorie… TRUE               4          3    10             1                1
+#> 3 polygon.R TRUE               5          3    11             1.2              2
+#> 4 shapes.R  TRUE              19          8    59             1.5              9
+#> #
+#> # Edge Data: 2 × 5
+#>    from    to type  weight n_pairs
+#>   <int> <int> <chr>  <int>   <int>
+#> 1     1     4 call       2       2
+#> 2     2     4 call       3       3
+```
+
+Both can be filtered first and then drawn with `funtangle()`. File names need
+the package source, so for an installed package use `prefer_source = TRUE`.
+
+## How packages are analysed
 
 Code is **parsed, never run**. `package` takes a name or a pak-style spec:
 
@@ -178,7 +256,7 @@ Measures: cyclomatic complexity, fan-in and fan-out, **unused** (not reachable
 from exports, hooks, registered methods or top-level code), and **tested**
 (the tests in `tests/` or `inst/tinytest/` refer to the function, directly or
 through calls; read statically). For line coverage, run covr and pass it in:
-`funtangle_data("mypkg", path = ".", coverage = covr::package_coverage("."))`.
+`funtangle_graph("mypkg", path = ".", coverage = covr::package_coverage("."))`.
 
 Known limits: functions made in loops or with run-time names, reference
 classes, calls through strings built at run time or through stored R6 objects

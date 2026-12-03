@@ -14,6 +14,7 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 options(width = 72)
 library(funtangle)
+library(tidygraph)
 ```
 
 funtangle draws the *function call graph* of an R package. Every box is a
@@ -23,6 +24,13 @@ and a few measures: lines of code, cyclomatic complexity, fan-in and fan-out,
 whether anything reaches it, and whether the tests use it. The grey boxes are
 other packages, and each holds only the functions the package actually uses
 from it.
+
+Behind the widget the package is a tidy network: a
+[tidygraph](https://tidygraph.data-imaginist.com) `tbl_graph` with one node
+per function and one edge per call, so everything the widget shows can also
+be computed with dplyr verbs. The same network can be collapsed to the R
+scripts the functions live in, to see how the package's files depend on one
+another.
 
 ## Live demo
 
@@ -52,6 +60,9 @@ Things to try:
   grey box to see which functions are used and by whom.
 * **Change the layout** or untick *Dependencies* and see how the picture
   changes.
+* **Switch *View* to *files*.** Each R script becomes one box, and the calls
+  between scripts become lines, thicker the more call sites there are. Click a
+  file to see its functions and which files it calls into.
 * **Colour by** complexity, tests or unused functions, using the menu in the
   toolbar. The legend under the graph explains the colours. A measure the
   package has no data for is greyed out in the menu: coverage, for example,
@@ -82,10 +93,10 @@ How to read the boxes:
 funtangle comes with the source of a small example package, *shapes*. It
 was written to contain one of everything funtangle looks for, so it is a good
 place to learn what each part of the widget means. `funtangle_example()`
-returns its path:
+returns its path, and `funtangle_graph()` analyses it into a network:
 
 ```{r shapes-data}
-shapes <- funtangle_data("shapes", path = funtangle_example())
+shapes <- funtangle_graph("shapes", path = funtangle_example())
 shapes
 ```
 
@@ -124,12 +135,20 @@ look at:
 
 ### Complexity, dead code and tests
 
-The measures are columns of `as.data.frame()`:
+The measures are node columns. Fan-in and fan-out are the in- and
+out-degree of each node, so tidygraph computes them:
 
 ```{r shapes-table}
-df <- as.data.frame(shapes)
-df <- df[order(-df$complexity, -df$fan_in), ]
-head(df[, c("name", "complexity", "fan_in", "fan_out", "unused", "tested")], 8)
+shapes |>
+  mutate(
+    fan_in = centrality_degree(mode = "in", loops = FALSE),
+    fan_out = centrality_degree(mode = "out", loops = FALSE)
+  ) |>
+  filter(internal) |>
+  as_tibble() |>
+  dplyr::arrange(dplyr::desc(complexity), dplyr::desc(fan_in)) |>
+  dplyr::select(name, complexity, fan_in, fan_out, unused, tested) |>
+  head(8)
 ```
 
 * `classify()` has the highest **complexity**: nested `if`s and a `switch()`
@@ -141,7 +160,7 @@ head(df[, c("name", "complexity", "fan_in", "fan_out", "unused", "tested")], 8)
   reaches them:
 
 ```{r shapes-unused}
-df$name[df$unused]
+shapes |> filter(unused) |> dplyr::pull(name)
 ```
 
 * The tests call `circle()`, `square()`, `rectangle()`, `area()` and
@@ -160,7 +179,7 @@ them. For your own package you would use `covr::package_coverage()`.
 ```{r shapes-coverage}
 cov <- funtangle_example("coverage")
 head(cov)
-shapes_cov <- funtangle_data("shapes", path = funtangle_example(), coverage = cov)
+shapes_cov <- funtangle_graph("shapes", path = funtangle_example(), coverage = cov)
 ```
 
 ::: wide
@@ -185,6 +204,33 @@ disagree:
 Switch the *Colour* menu between *tests*, *coverage*, *complexity* and
 *unused* to compare the views.
 
+### Files
+
+`funtangle_files()` collapses the network to the R scripts the functions
+live in. Each file is a node with its functions counted and its lines of code
+summed, and the calls between files are edges. Their `weight` is the number of
+call sites, summed over every pair of functions, and `n_pairs` is the number
+of those pairs:
+
+```{r shapes-files}
+files <- funtangle_files(shapes)
+files
+files |> activate(edges) |> as_tibble()
+```
+
+In the widget, pick *View: files*, or start there with `view = "files"`:
+
+::: wide
+```{r shapes-files-demo}
+funtangle(shapes, view = "files", focus = "shapes.R", height = "520px")
+```
+:::
+
+`factories.R` and `canvas.R` both call into `shapes.R`. Both build shapes
+with `new_shape()`; the factories also call `circle()` and `area()`, and the
+canvas totals its shapes with `summarise_shapes()`. Nothing calls into
+`polygon.R`: its functions are only used from outside the package.
+
 ## Using funtangle
 
 ### One call
@@ -207,13 +253,24 @@ Useful arguments:
 * `show_deps = FALSE`: start without the grey dependency boxes.
 * `colour_by`: start coloured by `"complexity"`, `"tests"`, `"unused"` or
   `"coverage"` instead of by type.
-* `focus`: the name of a function to select when the widget loads.
+* `focus`: the name of a function (or, with `view = "files"`, a file) to
+  select when the widget loads.
+* `view = "files"`: start on the file view.
 * `scroll_zoom = TRUE`: zoom with the plain mouse wheel. Leave it off in
   documents, where the wheel should scroll the page; `funtangle_app()` turns it
   on because the widget fills the window there.
 * `height`, `width`: any CSS size.
-* Anything else is passed on to `funtangle_data()` (see below), for example
+* Anything else is passed on to `funtangle_graph()` (see below), for example
   `include_base = TRUE` or `source = "cran"`.
+
+`funtangle()` also takes networks made with `funtangle_graph()`, after any
+tidygraph verbs. The widget then draws what is left:
+
+```{r, eval = FALSE}
+funtangle_graph("dplyr") |>
+  filter(internal, !unused) |>
+  funtangle()
+```
 
 ### In Quarto and R Markdown
 
@@ -265,7 +322,7 @@ server <- function(input, output, session) {
 shinyApp(ui, server)
 ```
 
-In Shiny the search box also takes anything `funtangle_data()` understands
+In Shiny the search box also takes anything `funtangle_graph()` understands
 (see [Finding the code](#finding-the-code)). Type `r-lib/cli`, `glue@1.6.0` or
 `bioc::Biobase`, then press Enter or pick *Analyse ...* at the top of the list.
 
@@ -294,51 +351,75 @@ observeEvent(input$other_picker, {
 ```
 
 Packages already sent stay cached in the browser, so switching back to one is
-instant. On the server, `funtangle_data()` caches its results for the rest of
+instant. On the server, `funtangle_graph()` caches its analysis for the rest of
 the R session.
 
-## Working with the data directly
+## Working with the network
 
-The widget is a front end to `funtangle_data()`, which returns an ordinary R
-list that you can explore yourself:
+`funtangle_graph()` returns a tidygraph `tbl_graph`, so the whole tidygraph
+toolbox works on it:
 
 ```{r}
-d <- funtangle_data("splines")
+d <- funtangle_graph("splines")
 d
 ```
 
-`as.data.frame()` gives one row per function, which is handy for finding the
-largest, most complex or most-connected functions:
+**Nodes** are functions, one row each. `name` is unique (`fun`,
+`Class$method`, `generic,Class`, or `pkg::fun` for a dependency's function),
+and every column describes that one function: `kind`, `exported`, `file`,
+`line`, `loc`, `n_args`, `args`, `complexity`, `unused`, `tested`,
+`coverage`, how it was defined, and its source in `code`. Functions from other
+packages are nodes too, with `internal = FALSE`:
 
 ```{r}
-df <- as.data.frame(d)
-head(df[order(-df$complexity), c("name", "kind", "exported", "loc", "complexity", "fan_in", "fan_out")])
+d |>
+  filter(internal) |>
+  as_tibble() |>
+  dplyr::arrange(dplyr::desc(complexity)) |>
+  dplyr::select(name, kind, exported, loc, n_args, complexity) |>
+  head()
 ```
 
-Each function's record holds everything the details panel shows:
+**Edges** are calls, one row per caller and callee. `type` says whether it is
+a `"call"` to one of the package's own functions, a `"dispatch"` link from a
+generic to a method, or an `"external"` call into another package. `weight`
+is the number of call sites, so a function that calls `helper()` three times
+has one edge of weight 3:
 
 ```{r}
-f <- d$functions$splineDesign
-str(f[c("name", "kind", "exported", "loc", "complexity", "args", "calls", "callers",
-        "external", "fan_in", "fan_out", "unused", "topic")])
-d$docs[[f$topic]]$title
+d |> activate(edges) |> as_tibble() |> head()
 ```
 
-S3 methods record their generic and class, and where they are dispatched
-from:
+Anything that follows from the network is left to tidygraph, such as how
+often each function is called:
 
 ```{r}
-m <- d$functions$predict.bSpline
-str(m[c("kind", "generic", "class", "dispatched_from")])
+d |>
+  mutate(called = centrality_degree(mode = "in", weights = weight)) |>
+  filter(internal) |>
+  as_tibble() |>
+  dplyr::arrange(dplyr::desc(called)) |>
+  dplyr::select(name, called) |>
+  head()
 ```
 
-`d$deps` lists, for each dependency, the functions used from it and which of
-the package's own functions call them:
+Package-level information is stored with the graph rather than in its rows:
 
 ```{r}
-vapply(d$deps, function(x) {
-  paste0(x$package, ": ", paste(vapply(x$functions, `[[`, "", "name"), collapse = ", "))
-}, "")
+p <- igraph::graph_attr(d, "funtangle_package")
+p[c("name", "version", "source", "imports")]
+```
+
+Because it is an ordinary `tbl_graph`, it can also be drawn with
+[ggraph](https://ggraph.data-imaginist.com):
+
+```{r, eval = FALSE}
+library(ggraph)
+ggraph(d |> filter(internal), layout = "sugiyama") +
+  geom_edge_link(aes(width = weight), alpha = 0.3,
+                 arrow = grid::arrow(length = grid::unit(2, "mm"))) +
+  geom_node_label(aes(label = name, fill = exported), size = 3) +
+  scale_edge_width(range = c(0.3, 2))
 ```
 
 ## How it works
@@ -348,7 +429,7 @@ the JavaScript half draws it.
 
 ### 1. Finding the code
 
-`funtangle_data()` first decides where to read the package from. The
+`funtangle_graph()` first decides where to read the package from. The
 `package` argument takes a plain name or a
 [pak](https://pak.r-lib.org)-style spec:
 
@@ -463,7 +544,7 @@ Here is `splines` with them included:
 
 ::: wide
 ```{r demo-base}
-funtangle(funtangle_data("splines", include_base = TRUE), height = "700px")
+funtangle(funtangle_graph("splines", include_base = TRUE), height = "700px")
 ```
 :::
 
@@ -491,7 +572,10 @@ Dispatch counts towards a method's fan-in and towards whether it is reached.
   `switch()`. Above 10 is usually worth a second look.
 * **Fan-in** counts the package's own functions that call (or dispatch to) a
   function; **fan-out** counts the distinct functions it calls, its own and
-  other packages'. Calls to itself don't count.
+  other packages'. Calls to itself don't count. They are the in- and
+  out-degree of the network, so they are not stored as columns: use
+  `centrality_degree(mode = "in", loops = FALSE)`, or add
+  `weights = weight` to count call sites instead of functions.
 * **Unused** functions are those nothing reaches. funtangle starts from the
   exported functions, `.onLoad()` and other hooks, methods registered for
   generics elsewhere, functions called from top-level code and exported R6
@@ -513,7 +597,7 @@ the result. funtangle never runs a package's tests itself:
 
 ```{r, eval = FALSE}
 cov <- covr::package_coverage(".")
-funtangle(funtangle_data("mypkg", path = ".", coverage = cov), colour_by = "coverage")
+funtangle(funtangle_graph("mypkg", path = ".", coverage = cov), colour_by = "coverage")
 ```
 
 Each function then gets the percentage of its expressions the tests ran, and
@@ -534,10 +618,18 @@ way are matched by name.
 * **Dependencies** and which field declares them (`Imports`, `Depends`,
   `Suggests`, ...) come from DESCRIPTION.
 
-### 7. Drawing it
+### 7. Building the network
 
-`funtangle()` packs one or more of these lists into an
-[htmlwidget](https://www.htmlwidgets.org). In the browser,
+Each function becomes a node and its metadata becomes columns. Each pair of
+caller and callee becomes an edge, weighted by the number of call sites the
+walker counted. `funtangle_files()` then groups the nodes by `file` and sums
+the edges between each pair of files.
+
+### 8. Drawing it
+
+`funtangle()` packs one or more of these networks into an
+[htmlwidget](https://www.htmlwidgets.org), with the file-level network
+alongside for the *files* view. In the browser,
 [Cytoscape.js](https://js.cytoscape.org) draws the graph. Each dependency
 becomes a *compound node*, a grey box whose children are the functions used
 from it, so the layout keeps them grouped. The layouts come from the
@@ -549,7 +641,7 @@ this:
 
 1. The user picks a package in the search box.
 2. The widget sets `input$<id>_request` and shows a loading notice.
-3. `funtangle_observe()` sees the request and calls `funtangle_data()`, which
+3. `funtangle_observe()` sees the request and calls `funtangle_graph()`, which
    downloads the package if it isn't installed.
 4. The result is sent back with `session$sendCustomMessage()`. The widget
    caches it and draws it, or shows the error if the analysis failed.

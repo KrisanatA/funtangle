@@ -25,5 +25,14 @@ Analyse a package straight from its CRAN source, even if it is not installed,
 and include calls into base R:
 
 ```{r}
-funtangle(funtangle_data("zeallot", source = "cran", include_base = TRUE))
+funtangle(funtangle_graph("zeallot", source = "cran", include_base = TRUE))
+```
+
+The same package file by file: each R script is one box, and the lines
+between them are the calls from one script into another. File names come from
+the package source, so `prefer_source = TRUE` analyses the source of the
+installed version.
+
+```{r}
+funtangle(funtangle_graph("glue", prefer_source = TRUE), view = "files")
 ```
